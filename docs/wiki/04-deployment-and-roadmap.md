@@ -146,7 +146,10 @@ Every implementation milestone will be opened as a focused **Pull Request on a f
 | **Phase 4** | `feat/wiki-search-box` (PR #5) | `InMemorySearchIndexService`, top-bar search box (`/` & `Ctrl+K`), instant `/wiki/api/search` dropdown, `/wiki/search` results page with snippets | Tests prove private pages never appear in anonymous search results or snippets |
 | **Phase 5** | `feat/drive-file-uploads` (PR #6) | `IFileStorageService`, `GoogleDriveFileStorageService` (`My Drive/bin`), OAuth connect UI (`/wiki/admin/storage`), drag/drop/paste image embedding, binary attachments, `/wiki/files/{id}` auth proxy, optional `GcsFileStorageService` | Upload/download/delete integration tests; `nosniff` + `Content-Disposition` security header tests; private attachment `404` tests |
 | **Phase 6** | `feat/offline-static-zip-export` (PR #7) | `IStaticSiteExporter` (`StaticSiteZipExporter` + `OfflineHtmlRewriter`), owner-only **"Download Website as ZIP"** button on `/wiki`, `POST /wiki/admin/export-zip`, relative-path rewriting, embedded images & attachments, `file://` offline search, Markdown backup | Integration tests extract the generated ZIP, verify every `href`/`src` resolves to a bundled file, confirm zero `/wiki/` absolute paths remain, and confirm anonymous callers receive `401`/`302` |
-| **Phase 7** | `chore/cloud-run-deployment` (PR #8) | `Dockerfile`, `firestore.rules`, `firestore.indexes.json`, deploy scripts, live deployment to `https://rserver.cloud.run/wiki`, Drive `My Drive/bin` wiring | Live smoke test on `https://rserver.cloud.run/wiki`: public/private pages, search, diff/restore, image & binary upload to `My Drive/bin`, and offline ZIP download extracted & opened locally |
+| **Phase 7** | `chore/cloud-run-deployment` (PR #2 & #3 — Merged) | Cloud Run Starter Tier deployment (`rserver`, `us-west2`), `rserver.cloud.run` mapping, audited `firestore.rules`, username/password + Google Auth, `/wiki/admin/users` | Live on `https://rserver.cloud.run/wiki`; 6/6 tests pass; Firestore rules 5/5 |
+| **Phase 8 (Next)** | `docs/offline-sqlite-and-sync` (**PR #4**) | Planning & implementation specs for Windows `.NET 10` + SQLite offline copy, ZIP restoration, and bidirectional Web Sync | Radu reviews & confirms docs before code |
+| **Phase 9** | `feat/offline-sqlite-and-zip-import` (PR #5) | `Microsoft.Data.Sqlite` `SqliteWikiRepository`, `--offline` & `--import-zip` CLI flags, `scripts/run-offline.ps1`, `OfflineLocalAuthenticationHandler`, `manifest.json` v2 + `revisions/*.json` export, offline ZIP restore & changes export UI | xUnit SQLite CRUD, ZIP export→import round-trip, dirty tracking, and Windows local launch verified |
+| **Phase 10** | `feat/web-offline-sync` (PR #6) | Web `/wiki/admin/sync` upload, 3-way dry-run preview with `DiffPlex` conflict diffs, atomic apply to Firestore + Drive/chunk attachment upload, Cloud Run redeploy | Integration tests verify New/Fast-Forward/Unchanged/Conflict/Delete handling, append-only revision safety, zip-slip defense, and admin-only auth |
 
 ---
 
@@ -157,7 +160,7 @@ Every implementation milestone will be opened as a focused **Pull Request on a f
 - **Visibility & Auth (`WebApplicationFactory`):**
   - New page defaults to `isPublic = true`.
   - Unchecking `Public` hides the page from anonymous `GET /wiki/p/{slug}` (`404`), sidebar, `/wiki/search`, `/wiki/api/search`, `/history`, `/diff`, and `/wiki/files/{id}`.
-  - Authenticated owner sees all public & private pages, revisions, search results, and attachments.
+  - Role enforcement: `viewer` reads private pages but receives `403` on `/wiki/new` and `/wiki/admin/users`; `editor` edits pages but receives `403` on `/wiki/admin/users` and `/wiki/admin/sync`; `admin` accesses all routes.
 - **Version History, Diff & Restore:**
   - Saving creates sequential revisions (`v1`, `v2`, `v3`) and rejects stale `expectedVersion` (`409`).
   - Restoring `v1` from `v3` creates `v4` with `restoredFromVersion = 1` without mutating `v1`–`v3`.
@@ -165,11 +168,20 @@ Every implementation milestone will be opened as a focused **Pull Request on a f
 - **Storage Headers:** Verify raster images serve `inline`, while `.svg`, `.html`, `.zip`, `.bin` serve `attachment` with `X-Content-Type-Options: nosniff`.
 - **Offline Static ZIP Export:**
   - Anonymous request to `POST /wiki/admin/export-zip` is rejected (`401`/`302`); homepage `/wiki` does not render the export button when logged out.
-  - Owner export produces a valid ZIP archive containing `index.html`, `pages/*.html`, `files/*`, `assets/wiki.css`, `assets/search-index.js`, `markdown/*.md`, and `manifest.json`.
+  - Owner export produces a valid ZIP archive containing `index.html`, `pages/*.html`, `files/*`, `assets/wiki.css`, `assets/search-index.js`, `markdown/*.md`, `revisions/*.json`, and `manifest.json` (v2).
   - Every rewritten `<img src="...">` and internal `<a href="...">` inside `index.html` and `pages/*.html` resolves to an existing entry in the ZIP (works cleanly over `file://`).
   - `includePrivate=false` excludes private pages and private-only attachments from the exported ZIP and offline search index.
+- **Windows SQLite Offline & Bidirectional Web Sync:**
+  - `SqliteWikiRepository` passes full CRUD, optimistic concurrency, revision/restore, attachment BLOB, and dirty-tracking tests against a real SQLite database file.
+  - Export cloud ZIP → import into SQLite → edit page + create new page + add image offline → export changes ZIP → upload to web `/wiki/admin/sync/preview` → verify New / Clean Update / Unchanged / Conflict classification.
+  - Applying a conflicted page creates `vN+1` without overwriting cloud `vN` in history; zip-slip entries (`../evil.txt`) are rejected with `400 Bad Request`; non-admin callers to `/wiki/admin/sync/*` receive `401`/`403`.
 
-### Local Development Mode
-- Running `dotnet run --project src/RServer.Web` with `ASPNETCORE_ENVIRONMENT=Development` supports:
-  - **Zero-cloud mode:** `InMemoryWikiRepository` + `LocalDiskFileStorageService` + dev owner bypass flag (disabled in Production) for fast UI iteration.
-  - **Firestore Emulator mode:** Point `FIRESTORE_EMULATOR_HOST=localhost:8085` to test real Firestore transactions and queries locally before deploying.
+### Running Locally on Windows (`.NET 10 SDK` + SQLite Offline Mode)
+- Prerequisites: **Windows 10/11** with **.NET 10 SDK** (`dotnet --version` → `10.0.x`).
+- Launch offline wiki with SQLite:
+  ```powershell
+  .\scripts\run-offline.ps1
+  # Or import a downloaded cloud ZIP immediately on launch:
+  .\scripts\run-offline.ps1 -ImportZip "C:\Users\<you>\Downloads\rserver-wiki-export.zip"
+  ```
+- Opens at `http://localhost:5080/wiki` with all edits persisted to `.\data\rserver-wiki.db`. See **[05-offline-windows-sqlite-and-sync.md](./05-offline-windows-sqlite-and-sync.md)** for full details.

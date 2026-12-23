@@ -220,3 +220,16 @@ If you ever want to switch from personal Google Drive to a **Google Cloud Storag
 - **No OAuth Needed:** Uses Cloud Run's default service account (Application Default Credentials) with `roles/storage.objectAdmin` scoped strictly to that single bucket.
 - **Large Files (> 32 MiB):** `GcsFileStorageService` can additionally issue short-lived V4 Signed Upload URLs so browsers upload large binaries straight to GCS, bypassing Cloud Run's 32 MiB HTTP/1.1 request limit.
 - **Mixed-Provider Compatibility:** Because every `wiki_attachments` document stores its own `storageProvider` field (`"GoogleDrive"` or `"Gcs"`), switching the default provider in the future will **never break existing links** — old files continue serving from their original provider while new uploads use the newly selected provider.
+
+---
+
+## 4. Local SQLite Backend (Windows Offline Mode)
+
+When running locally on Windows with `.NET 10 SDK` (`Wiki:StorageMode = "Sqlite"`), `SqliteWikiRepository` implements the exact same `IWikiRepository` contract against a single-file SQLite database (`./data/rserver-wiki.db`, WAL mode):
+
+- **`wiki_pages`:** Mirrors Firestore `wiki_pages` plus three sync-tracking columns (`base_cloud_version`, `base_content_hash`, `is_dirty`) populated when importing a cloud ZIP snapshot so 3-way conflict detection works accurately when uploading offline edits back to the live web version.
+- **`wiki_revisions`:** Stores imported cloud revisions (`revisions/{slug}.json`) and all new local offline revisions (`(slug, version)` composite PK).
+- **`wiki_attachments`:** Stores attachment metadata plus `content_blob` (`BLOB`) and `is_dirty` / `is_deleted` flags so embedded images and binary attachments work 100% offline inside a single portable `.db` file.
+- **`sync_metadata`:** Stores last imported snapshot ID, source URL, and UTC timestamp.
+
+See **[05-offline-windows-sqlite-and-sync.md](./05-offline-windows-sqlite-and-sync.md)** for the full SQLite DDL, ZIP v2 `manifest.json` / `sync-bundle.json` schemas, and 3-way merge semantics.

@@ -95,7 +95,8 @@ rserver/
 | Package | Purpose |
 | :--- | :--- |
 | **Target Framework:** `net10.0` | .NET 10 LTS (supported through Nov 14, 2028) |
-| `Google.Cloud.Firestore` | Native Cloud Firestore SDK (transactions, subcollections, queries) |
+| `Google.Cloud.Firestore` | Native Cloud Firestore SDK (transactions, subcollections, queries) for Cloud Run mode |
+| `Microsoft.Data.Sqlite` | Lightweight single-file SQLite backend (`SqliteWikiRepository`) for Windows `.NET 10` offline mode |
 | `Google.Apis.Drive.v3` | Google Drive v3 API for uploading/streaming files in `My Drive/bin` |
 | `Google.Apis.Auth` | OAuth 2.0 refresh token management for personal Google Drive |
 | `Google.Cloud.Storage.V1` | Optional GCS Bucket storage provider |
@@ -135,7 +136,12 @@ In `Program.cs`, the app listens on `PORT` (default `8080` on Cloud Run), config
 | `GET` | `/wiki/auth/status` | Public | Returns current session authentication & role status for silent cookie keepalive |
 | `POST` | `/wiki/auth/logout` | Signed-in | Clears auth cookie and signs out Firebase client persistence |
 | `GET/POST` | `/wiki/admin/users` | Admin + CSRF | Add simple username/password accounts, assign roles (`admin`/`editor`/`viewer`), reset passwords, or delete users via Firebase Admin SDK |
-| `POST` | `/wiki/admin/export-zip` | Editor/Admin + CSRF | Streams a self-contained offline static copy of the wiki (HTML, CSS, offline search, images, attachments, raw Markdown) as a `.zip` download |
+| `GET` | `/wiki/admin/sync` | Admin (Cloud) / Local Admin (Offline) | In **Offline SQLite mode**: import cloud ZIP snapshot & export offline changes ZIP. In **Cloud mode**: upload offline ZIP, inspect 3-way diffs, and apply changes |
+| `POST` | `/wiki/admin/sync/import-zip` | Local Admin + CSRF (Offline) | Restores a downloaded `rserver-wiki-export-*.zip` (pages, revisions, images/binaries) into local SQLite |
+| `POST` | `/wiki/admin/sync/export-changes` | Local Admin + CSRF (Offline) | Streams a compact `rserver-wiki-sync-*.zip` (`sync-bundle.json` + changed files) ready to upload to the live web wiki |
+| `POST` | `/wiki/admin/sync/preview` | Admin + CSRF (Cloud) | Parses uploaded offline ZIP and runs a non-destructive 3-way comparison vs Firestore with inline `DiffPlex` conflict diffs |
+| `POST` | `/wiki/admin/sync/apply` | Admin + CSRF (Cloud) | Applies approved page creations, updates, conflict resolutions (as new revisions), deletions, and attachment uploads atomically |
+| `POST` | `/wiki/admin/export-zip` | Editor/Admin + CSRF | Streams a self-contained offline static copy of the wiki (HTML, CSS, offline search, images, attachments, raw Markdown, `manifest.json` v2, and `revisions/*.json`) as a `.zip` download |
 | `GET` | `/wiki/healthz` | Public | Lightweight `200 OK` liveness check for Cloud Run |
 
 ---

@@ -22,7 +22,8 @@ Build a fast, low-maintenance personal wiki hosted at `https://rserver.cloud.run
 | **Search** | Built-in **search box** in the wiki navigation header + full search results page, searching titles, tags, and content while strictly respecting per-page `Public` visibility |
 | **Version History** | Full append-only revision history per page, **diff view** (side-by-side & unified) between any two versions, and **one-click restore** to any earlier version |
 | **File & Image Uploads** | Support embedded images and arbitrary binary file uploads. **Default storage target:** the **`bin`** subfolder of personal Google Drive (`https://drive.google.com/drive/my-drive` → `My Drive/bin`), behind a pluggable `IFileStorageService` that also supports an optional **GCS Bucket** backend |
-| **Offline ZIP Export** | Owner-only **"Download Website as ZIP"** button on the homepage (`/wiki`) exporting a complete, self-contained static HTML copy of the wiki (including all embedded images and attachments) viewable offline directly from an extracted local folder (`file://`) |
+| **Offline ZIP Export** | Owner-only **"Download Website as ZIP"** button on the homepage (`/wiki`) exporting a complete, self-contained static HTML copy of the wiki (including all embedded images and attachments) viewable offline directly from an extracted local folder (`file://`), plus `manifest.json` v2 metadata for SQLite restore |
+| **Windows Offline Edition & Web Sync** | Run the same ASP.NET Core 10 app locally on Windows (`.NET 10 SDK`) backed by **SQLite**, restore & edit downloaded ZIP contents offline (pages, images, binary files, search, diffs), export offline changes as a ZIP, and upload/preview/apply changes back to `https://rserver.cloud.run/wiki` via `/wiki/admin/sync` with 3-way conflict diffing |
 | **Workflow** | All changes delivered via **Pull Requests on feature branches** in `radu-m-rusu/rserver` |
 
 ### Non-Goals (Out of Scope for v1)
@@ -138,38 +139,41 @@ flowchart TB
   - Raw Markdown sources (`markdown/{slug}.md` with YAML frontmatter) and `manifest.json` are included alongside the static HTML so the ZIP also doubles as a complete portable backup.
 - **Default Export Scope:** Includes **all active pages (public + private)**, **all embedded images**, and **all linked binary attachments** by default, with optional compact toggles next to the button (e.g., *Public pages only* and *Images only / skip non-image binaries* for lighter archives).
 
+### 3.6 Windows Offline Copy (`.NET 10` + SQLite) & Web Sync
+
+- **Local Offline Copy on Windows:** The exact same ASP.NET Core 10 app runs locally on Windows (`dotnet run --project src\RServer.Web -- --offline` or `.\scripts\run-offline.ps1`) backed by **SQLite** (`./data/rserver-wiki.db`) at `http://localhost:5080/wiki` — requiring zero cloud credentials or internet connectivity.
+- **Restoring & Editing Downloaded ZIP Contents:** Import any cloud-exported `rserver-wiki-export-*.zip` via the `/wiki/admin/sync` UI or `--import-zip <path>` CLI flag to load all pages, revision history, and embedded images/binary attachments into SQLite, then view, search, edit, diff, and attach new files locally.
+- **Uploading & Applying Offline Changes on the Web Version:** Export an offline changes ZIP (`sync-bundle.json` + changed files) from the Windows offline app, upload it on **`https://rserver.cloud.run/wiki/admin/sync`**, review the **3-way dry-run diff preview** (New / Clean Update / Conflict with inline `DiffPlex` diff / Delete), and click **Apply Selected Changes** to commit approved edits as new append-only Firestore revisions and upload new attachments. See **[05-offline-windows-sqlite-and-sync.md](./05-offline-windows-sqlite-and-sync.md)** for full details.
+
 ---
 
 ## 4. Free-Tier Cost Model & Guardrails
 
 | Component | Free-Tier Allowance | Expected Personal Wiki Usage | Risk & Guardrail |
 | :--- | :--- | :--- | :--- |
-| **Cloud Run** (`us-central1`) | 2M requests, 180K vCPU-s, 360K GiB-s / month | < 5K requests/mo | `--min-instances=0`, `--max-instances=2`, `--memory=512Mi`, `--timeout=300` |
-| **Cloud Firestore** (1 DB) | 1 GiB storage, 50K reads / 20K writes / 20K deletes per day, 10 GiB egress/mo | < 50 MB, < 500 reads/day | In-memory index cache + HTTP `Cache-Control` headers on public pages |
+| **Cloud Run** (`us-west2`) | 2M requests, 180K vCPU-s, 360K GiB-s / month | < 5K requests/mo | `--min-instances=0`, `--max=1` (Starter Tier), `--timeout=300` |
+| **Cloud Firestore** (`rserver-wiki-db`) | 1 GiB storage, 50K reads / 20K writes / 20K deletes per day, 10 GiB egress/mo | < 50 MB, < 500 reads/day | In-memory index cache + HTTP `Cache-Control` headers on public pages |
 | **Personal Google Drive** (`My Drive/bin`) | 5–15 GB free personal storage; Drive API Standard Tier (no cost, 5,000 req/day) | Hundreds of MB – a few GB | Browser `Cache-Control` + `ETag` on `/wiki/files/{id}` avoids repeat Drive downloads |
-| **Firebase Auth** | Free for Google Sign-In / Email-Password | 1 owner user | Owner email allowlist enforced server-side |
-| **Optional GCS Bucket** (`us-central1` Standard) | 5 GB storage, 5K Class A / 50K Class B ops, 100 GB NA egress / month | Optional fallback | Must be regional (`us-central1`/`us-east1`/`us-west1`), never multi-region |
-| **Secret Manager** | 6 active secret versions + 10K access ops/month free | 1–2 secrets (Drive OAuth + cookie signing key) | Cached in memory at startup; well within free tier |
-
-> **Billing Safety:** Set a Google Cloud Billing Budget Alert at **USD 1.00** and **USD 5.00/month** on the GCP project before enabling custom URL mapping (`rserver.cloud.run`).
+| **Firebase Auth** | Free for Google Sign-In / Email-Password | Owner + invited users | Role allowlist (`admin`/`editor`/`viewer`) enforced server-side |
+| **Windows Local SQLite** (`./data/rserver-wiki.db`) | $0 (local disk on Windows PC) | Full offline copy + local revisions | Zero cloud usage while working offline; sync writes only changed pages |
 
 ---
 
-## 5. Review Checklist (Confirm Before Phase 1 Implementation)
+## 5. Review Checklist (Windows Offline SQLite & Web Sync)
 
-Before we write application code or provision GCP resources, please review these docs and confirm:
+Please confirm these design defaults before we implement the Windows SQLite offline edition and Web Sync:
 
-1. **Drive Upload Scope Preference:** In `My Drive/bin`, do you want all uploaded files stored flat inside `My Drive/bin` (with unique filename prefixes like `20261223-slug-filename.png`), or organized into per-page subfolders `My Drive/bin/{slug}/`? *(Default in spec: flat inside `My Drive/bin` with clean collision-safe names so it's easy to browse.)*
-2. **Private-Era Revision Protection:** If a page starts private (`v1–v3`) and is later checked `Public` (`v4`), should anonymous visitors only see `v4+` in history/diffs (default in spec), or should history always be owner-only?
-3. **Upload Size Limit:** Default max single-file upload size via Cloud Run: **30 MiB** (fits within Cloud Run HTTP/1.1's 32 MiB limit; larger files can use HTTP/2 streaming or direct resumable upload). Is 30 MiB sufficient, or do you regularly need 100 MB+ binary uploads?
-4. **Custom URL Availability:** Confirm we should target `https://rserver.cloud.run/wiki` (we will verify `rserver.cloud.run` availability once Google Cloud is connected in Phase 7).
-5. **ZIP Export Default Scope:** By default, **"Download Website as ZIP"** includes all public + private pages, all embedded images, all linked binary attachments, and raw `.md` backups (with optional toggles for *Public only* or *Images only*). Confirm if that matches what you want.
+1. **Windows Launch Experience:** Both `.\scripts\run-offline.ps1` (auto-opens browser) and `dotnet run --project src\RServer.Web -- --offline` on `http://localhost:5080/wiki` with SQLite at `.\data\rserver-wiki.db`.
+2. **Revisions in ZIP (`manifest.json` v2):** Include `revisions/{slug}.json` inside exported ZIPs by default so cloud revision history is inspectable offline in Windows SQLite.
+3. **3-Way Sync Conflict Default:** Keep conflicts **unchecked by default (`Keep Cloud`)** with inline `DiffPlex` diffs; selecting **"Apply Offline"** appends a new revision `vN+1` so cloud history is never lost.
+4. **Single-File SQLite Attachment Blobs:** Store offline attachment bytes inside SQLite `content_blob` so the entire offline wiki lives in one portable `.db` file.
 
 ---
 
 ## Document Index
 
 - **[01-product-and-architecture-plan.md](./01-product-and-architecture-plan.md)** — Product requirements, architecture, free-tier budget, and review checklist *(this document)*
-- **[02-data-model-and-storage.md](./02-data-model-and-storage.md)** — Cloud Firestore schema, revision transactions, Google Drive (`My Drive/bin`) OAuth & streaming design, and optional GCS provider
-- **[03-implementation-spec.md](./03-implementation-spec.md)** — ASP.NET Core 10 solution layout, routes, C# interfaces, search index, `DiffPlex` diffs, Markdown/XSS handling, and UI design
-- **[04-deployment-and-roadmap.md](./04-deployment-and-roadmap.md)** — Dockerfile, Cloud Run & `rserver.cloud.run` setup, OAuth/Secret Manager setup, PR-by-PR roadmap, and testing plan
+- **[02-data-model-and-storage.md](./02-data-model-and-storage.md)** — Cloud Firestore schema, revision transactions, Google Drive (`My Drive/bin`) design, and local SQLite schema
+- **[03-implementation-spec.md](./03-implementation-spec.md)** — ASP.NET Core 10 solution layout, routes, C# interfaces, search index, `DiffPlex` diffs, ZIP export/import, and Web Sync
+- **[04-deployment-and-roadmap.md](./04-deployment-and-roadmap.md)** — Cloud Run & `rserver.cloud.run` deployment, Windows offline run guide, PR roadmap, and testing plan
+- **[05-offline-windows-sqlite-and-sync.md](./05-offline-windows-sqlite-and-sync.md)** — Detailed specification for Windows `.NET 10` + SQLite offline copy, ZIP restoration, and bidirectional Web Sync

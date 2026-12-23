@@ -6,6 +6,7 @@ Personal server and web apps hosted on Google Cloud Run (`https://rserver.cloud.
 
 ### `/wiki` — Personal ASP.NET Core Wiki
 - **Target URL:** `https://rserver.cloud.run/wiki` (and local Windows offline mode at `http://localhost:5080/wiki`)
+- **Versioning:** `<VersionPrefix>.<PrNumber>` in `src/RServer.Web/RServer.Web.csproj` (e.g., `1.0.8` for PR #8), shown in the top-right corner of the wiki and at `/wiki/healthz`; `<PrNumber>` increments with each PR while `<VersionPrefix>` is updated manually.
 - **Stack:** ASP.NET Core (.NET 10 LTS), Cloud Firestore (`rserver-wiki-db`) in cloud / **SQLite (`Microsoft.Data.Sqlite`)** for Windows offline mode, Personal Google Drive (`My Drive/bin`) for file/image uploads, Firebase Auth (Username/Password + Google Sign-In)
 - **Key Features:** Public-read by default with per-page `Public` checkbox (checked by default), simple email/username & password sign-in (with **Forgot password?** reset link email) plus Google sign-in with auto-renewing persistent login cookies, admin user management (`/wiki/admin/users`, roles: `admin`/`editor`/`viewer`), full-text search box, append-only version history with side-by-side/unified diffs and restore, embedded images & binary file attachments, owner-only **Download Website as ZIP** offline export, **Windows `.NET 10` + SQLite offline copy** (import & edit restored ZIP contents locally with zero cloud sign-in), and **Web Sync (`/wiki/admin/sync`)** to upload and apply offline changes back to the live site with conflict diffing
 

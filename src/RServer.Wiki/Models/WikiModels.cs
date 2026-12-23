@@ -10,7 +10,7 @@ public sealed class WikiOptions
     public string ProjectId { get; set; } = string.Empty;
     public string FirestoreDatabaseId { get; set; } = "rserver-wiki-db";
     public string AllowedEditorEmail { get; set; } = "radumrusu@gmail.com";
-    public List<string> AdditionalAdminEmails { get; set; } = ["radurusu@yahoo.com", "radurusu@yhotmail.com"];
+    public List<string> AdditionalAdminEmails { get; set; } = ["radurusu@yahoo.com", "radurusu@hotmail.com"];
     public string DefaultAdminUsername { get; set; } = "radu";
     public string UsernameEmailDomain { get; set; } = "rserver.wiki";
     public string DriveDefaultFolder { get; set; } = "bin";

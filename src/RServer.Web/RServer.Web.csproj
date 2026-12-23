@@ -4,6 +4,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Edit VersionPrefix (e.g., 1.0 -> 2.0) manually; PrNumber auto-increments with each GitHub PR -->
+    <VersionPrefix>1.0</VersionPrefix>
+    <PrNumber>8</PrNumber>
+    <Version>$(VersionPrefix).$(PrNumber)</Version>
+    <InformationalVersion>$(VersionPrefix).$(PrNumber)</InformationalVersion>
+    <IncludeSourceRevisionId>false</IncludeSourceRevisionId>
   </PropertyGroup>
 
   <ItemGroup>

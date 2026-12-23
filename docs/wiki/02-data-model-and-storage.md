@@ -11,12 +11,12 @@ Firestore's free tier provides **1 GiB stored data**, **50K reads/day**, **20K w
 ### 1.1 Collections Overview
 
 ```text
-(default Firestore database)
+(rserver-wiki-db Firestore database)
 ├── wiki_pages/{slug}                         # Current live state of each wiki page
 │   └── revisions/{versionPadded}             # Immutable revision snapshots ("000001", "000002", ...)
 ├── wiki_attachments/{attachmentId}           # Metadata for uploaded images & binary files
-└── wiki_system/
-    └── storage_config                        # Drive bin folder ID & active storage provider settings
+│   └── chunks/{chunkIndex}                   # Optional cached binary chunks (<= 650 KiB each)
+└── wiki_users/{uid}                          # Non-secret user profiles & roles (admin | editor | viewer; passwords live only in Firebase Auth)
 ```
 
 ### 1.2 Collection: `wiki_pages/{slug}`

@@ -5,14 +5,16 @@ rules_version = '2';
 // - Subcollection wiki_pages/{slug}/revisions/{revisionId} -> immutable snapshots: version (int), title (string, <= 200), content (string, <= 524288), isPublic (bool), tags (list, <= 20), changeSummary (string, <= 300), restoredFromVersion (int, optional), contentHash (string, <= 64), sizeBytes (int), ownerId (string, <= 128), createdBy (string, <= 320), createdAt (timestamp)
 // - Collection wiki_attachments/{attachmentId} -> fields: id (string, <= 64), pageSlug (string, <= 120), fileName (string, <= 255), storedName (string, <= 300), contentType (string, <= 150), sizeBytes (int), isImage (bool), storageProvider (string, <= 40), externalId (string, <= 200), storageFolder (string, <= 200), driveWebViewLink (string, <= 2048), sha256 (string, <= 64), chunkCount (int), ownerId (string, <= 128), uploadedBy (string, <= 320), uploadedAt (timestamp)
 // - Subcollection wiki_attachments/{attachmentId}/chunks/{chunkIndex} -> fields: index (int), dataBase64 (string, <= 960000), ownerId (string, <= 128)
+// - Collection wiki_users/{uid} -> non-secret user profiles & roles: uid (string, <= 128), username (string, <= 64), email (string, <= 320), displayName (string, <= 120), role (string: admin|editor|viewer, <= 20), createdAt (timestamp), createdBy (string, <= 320). Passwords are never stored in Firestore.
 //
 // Access Matrix:
-// Architecture: Server-side only. All Firestore reads, queries, transactions, and writes are performed exclusively by the ASP.NET Core 10 backend (src/RServer.Wiki/Repositories/FirestoreWikiRepository.cs) using server-side Application Default Credentials after enforcing Firebase Auth token/session cookie verification (src/RServer.Web/Services/FirebaseAuthService.cs), owner email allowlist checks, per-page isPublic visibility, and private-era revision redaction.
+// Architecture: Server-side only. All Firestore reads, queries, transactions, and writes are performed exclusively by the ASP.NET Core 10 backend (src/RServer.Wiki/Repositories/FirestoreWikiRepository.cs) using server-side Application Default Credentials after enforcing Firebase Auth ID token / session cookie verification (src/RServer.Web/Services/FirebaseAuthService.cs), role checks (admin/editor/viewer), per-page isPublic visibility, and private-era revision redaction.
 // No browser client SDK directly accesses Firestore.
 // - wiki_pages/{slug}: get/list/create/update/delete -> server-only (client SDK denied)
 // - wiki_pages/{slug}/revisions/{revisionId}: get/list/create/update/delete -> server-only (client SDK denied)
 // - wiki_attachments/{attachmentId}: get/list/create/update/delete -> server-only (client SDK denied)
 // - wiki_attachments/{attachmentId}/chunks/{chunkIndex}: get/list/create/update/delete -> server-only (client SDK denied)
+// - wiki_users/{uid}: get/list/create/update/delete -> server-only (client SDK denied)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -30,6 +32,10 @@ service cloud.firestore {
       match /chunks/{chunkIndex} {
         allow read, write: if false;
       }
+    }
+
+    match /wiki_users/{uid} {
+      allow read, write: if false;
     }
 
     match /{document=**} {

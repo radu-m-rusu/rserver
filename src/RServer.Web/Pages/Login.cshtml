@@ -10,14 +10,31 @@
          data-auth-domain="@Model.FirebaseConfig.AuthDomain"
          data-project-id="@Model.FirebaseConfig.ProjectId"
          data-app-id="@Model.FirebaseConfig.AppId"
+         data-username-domain="@Model.FirebaseConfig.UsernameEmailDomain"
          data-return-url="@Model.ReturnUrl">
   <h1>Sign In</h1>
-  <p class="muted">Sign in with your authorized Google account to create or edit wiki pages, view private pages, upload files to Google Drive, and download offline archives.</p>
+  <p class="muted">Sign in with your username and password or Google account. Your session stays cached automatically until you sign out.</p>
 
   <div id="login-error" class="alert alert-error" role="alert" hidden></div>
 
-  <div class="login-actions">
-    <button id="google-signin-btn" type="button" class="gsi-material-button">
+  <form id="password-login-form" class="password-login-form" novalidate>
+    <div class="form-group">
+      <label for="login-username">Username or Email</label>
+      <input id="login-username" name="username" type="text" required autocomplete="username" placeholder="e.g., @Model.FirebaseConfig.DefaultAdminUsername" />
+    </div>
+    <div class="form-group">
+      <label for="login-password">Password</label>
+      <input id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="Enter your password" />
+    </div>
+    <button id="password-signin-btn" type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">
+      Sign in with Username &amp; Password
+    </button>
+  </form>
+
+  <div class="login-divider"><span>or</span></div>
+
+  <div class="login-actions" style="margin-top: 0;">
+    <button id="google-signin-btn" type="button" class="gsi-material-button" style="width:100%; justify-content:center;">
       <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
         <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
         <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />

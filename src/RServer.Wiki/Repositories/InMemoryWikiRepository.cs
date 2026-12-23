@@ -13,6 +13,7 @@ public sealed class InMemoryWikiRepository : IWikiRepository
     private readonly Dictionary<string, List<WikiRevision>> _revisions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, WikiAttachment> _attachments = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte[]> _attachmentData = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, WikiUser> _users = new(StringComparer.OrdinalIgnoreCase);
 
     public InMemoryWikiRepository(IMarkdownService markdown)
     {
@@ -242,6 +243,35 @@ public sealed class InMemoryWikiRepository : IWikiRepository
         _attachmentData.TryRemove(attachmentId, out _);
         return Task.FromResult(_attachments.TryRemove(attachmentId, out _));
     }
+
+    public Task<WikiUser?> GetUserByUidAsync(string uid, CancellationToken ct = default)
+    {
+        _users.TryGetValue(uid, out var user);
+        return Task.FromResult(user);
+    }
+
+    public Task<WikiUser?> GetUserByEmailAsync(string email, CancellationToken ct = default)
+    {
+        var user = _users.Values.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(user);
+    }
+
+    public Task<IReadOnlyList<WikiUser>> ListUsersAsync(CancellationToken ct = default)
+    {
+        var list = _users.Values
+            .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<WikiUser>>(list);
+    }
+
+    public Task UpsertUserAsync(WikiUser user, CancellationToken ct = default)
+    {
+        _users[user.Uid] = user;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> DeleteUserAsync(string uid, CancellationToken ct = default) =>
+        Task.FromResult(_users.TryRemove(uid, out _));
 
     private static WikiPage Clone(WikiPage p) => new()
     {

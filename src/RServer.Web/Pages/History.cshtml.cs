@@ -25,13 +25,13 @@ public sealed class HistoryModel : WikiPageModelBase
         await LoadSidebarAsync(ct);
 
         var page = await _repo.GetPageAsync(normalized, ct);
-        if (page is null || (!page.IsPublic && !IsEditor))
+        if (page is null || (!page.IsPublic && !CanViewPrivate))
             return NotFound();
 
         WikiPageItem = page;
         ActiveSlug = page.Slug;
         // Private-era revision protection: anonymous readers only see revisions where IsPublic == true
-        Revisions = await _repo.ListRevisionsAsync(page.Slug, includePrivateRevisions: IsEditor, ct);
+        Revisions = await _repo.ListRevisionsAsync(page.Slug, includePrivateRevisions: CanViewPrivate, ct);
         return Page();
     }
 

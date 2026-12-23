@@ -42,6 +42,7 @@ public interface IDiffService
 public interface ISearchIndexService
 {
     Task EnsureHydratedAsync(CancellationToken ct = default);
+    Task RefreshAsync(CancellationToken ct = default);
     void Upsert(WikiPage page);
     void Remove(string slug);
     Task<IReadOnlyList<SearchHit>> SearchAsync(string query, bool includePrivate, int limit = 25, CancellationToken ct = default);
@@ -54,6 +55,37 @@ public interface IStaticSiteExporter
         Stream outputStream,
         StaticExportOptions options,
         string cssContent,
+        string? driveAccessToken = null,
+        CancellationToken ct = default);
+}
+
+public interface ISyncableWikiRepository
+{
+    Task<OfflineSyncStatus> GetSyncStatusAsync(CancellationToken ct = default);
+    Task<IReadOnlyDictionary<string, string>> GetSyncMetadataAsync(CancellationToken ct = default);
+    Task SetSyncMetadataAsync(string key, string value, CancellationToken ct = default);
+    Task<ZipImportResult> ImportSnapshotAsync(
+        IReadOnlyList<WikiPage> pages,
+        IReadOnlyDictionary<string, IReadOnlyList<WikiRevision>> revisionsBySlug,
+        IReadOnlyList<(WikiAttachment Attachment, byte[] Bytes)> attachments,
+        bool cleanReplace,
+        string snapshotId,
+        string exportedFrom,
+        CancellationToken ct = default);
+    Task<OfflineSyncBundle> BuildOfflineSyncBundleAsync(CancellationToken ct = default);
+    Task MarkAllCleanAsync(CancellationToken ct = default);
+}
+
+public interface IWikiSyncService
+{
+    Task<ZipImportResult> ImportZipIntoLocalAsync(Stream zipStream, bool cleanReplace, CancellationToken ct = default);
+    Task ExportOfflineChangesZipAsync(Stream outputStream, CancellationToken ct = default);
+    Task<SyncPreviewResult> BuildWebSyncPreviewAsync(Stream zipStream, string fileName, string adminUid, CancellationToken ct = default);
+    SyncPreviewResult? GetCachedPreview(string previewId, string adminUid);
+    Task<SyncApplySummary> ApplyWebSyncAsync(
+        SyncApplySelection selection,
+        string adminUid,
+        string adminEmail,
         string? driveAccessToken = null,
         CancellationToken ct = default);
 }

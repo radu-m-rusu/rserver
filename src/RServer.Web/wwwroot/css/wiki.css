@@ -600,12 +600,44 @@ mark { background: #fff3a1; color: #1f2328; padding: 0 2px; border-radius: 3px; 
 .small { font-size: 0.82rem; }
 .mobile-only { display: none; }
 
+.badge-offline { background: #1f6feb22; color: var(--accent); border-color: var(--accent); }
+.badge-sync-new { background: var(--pub-bg); color: var(--pub-fg); border-color: transparent; }
+.badge-sync-update { background: #0969da20; color: var(--accent); border-color: transparent; }
+.badge-sync-conflict { background: var(--priv-bg); color: var(--priv-fg); border-color: transparent; }
+.badge-sync-delete { background: var(--diff-del-bg); color: var(--danger); border-color: transparent; }
+
+.sync-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+.sync-stat-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  background: var(--bg-card);
+}
+.sync-stat-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sync-stat-value { font-size: 1.5rem; font-weight: 700; margin-top: 0.2rem; }
+
+.sync-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.sync-upload-form { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.75rem; }
+.sync-inline-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.sync-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.conflict-details summary { cursor: pointer; padding: 0.25rem 0; }
+
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .sidebar { display: none; border-right: 0; border-bottom: 1px solid var(--border); }
   .sidebar.open { display: block; }
   .mobile-only { display: inline-flex; }
-  .editor-split, .form-grid { grid-template-columns: 1fr; }
+  .editor-split, .form-grid, .sync-two-col { grid-template-columns: 1fr; }
   .content { padding: 1.2rem; }
   .owner-pill { display: none; }
 }

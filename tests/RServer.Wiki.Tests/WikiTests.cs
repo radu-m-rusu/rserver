@@ -320,28 +320,272 @@ public sealed class WikiWebIntegrationTests : IClassFixture<WikiTestWebAppFactor
         var newPageHtml = await ownerClient.GetStringAsync("/wiki/new");
         Assert.Matches(new Regex(@"<input[^>]*id=""public-checkbox""[^>]*checked=""checked"""), newPageHtml);
 
-        // Admin can access /wiki/admin/users; editor & viewer cannot
+        // Admin can access /wiki/admin/users and /wiki/admin/sync; editor & viewer cannot
         var adminUsersRes = await ownerClient.GetAsync("/wiki/admin/users");
         Assert.Equal(HttpStatusCode.OK, adminUsersRes.StatusCode);
+        var adminSyncRes = await ownerClient.GetAsync("/wiki/admin/sync");
+        Assert.Equal(HttpStatusCode.OK, adminSyncRes.StatusCode);
+
+        var anonSyncExport = await anonClient.PostAsync("/wiki/admin/sync/export-changes", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonSyncExport.StatusCode);
 
         using var viewerClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         viewerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "test-viewer-token");
         Assert.Equal(HttpStatusCode.OK, (await viewerClient.GetAsync("/wiki/p/locked-doc")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync("/wiki/new")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync("/wiki/admin/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync("/wiki/admin/sync")).StatusCode);
 
         using var editorClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         editorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "test-editor-token");
         Assert.Equal(HttpStatusCode.OK, (await editorClient.GetAsync("/wiki/new")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await editorClient.GetAsync("/wiki/admin/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await editorClient.GetAsync("/wiki/admin/sync")).StatusCode);
 
-        // Verify username alias resolution has no complexity restrictions
+        // Verify username alias resolution and bootstrap admins (including radurusu@yahoo.com)
         var opts = new WikiOptions { DefaultAdminUsername = "radu", UsernameEmailDomain = "rserver.wiki" };
         Assert.Equal("radu@rserver.wiki", opts.ResolveLoginEmail("radu"));
         Assert.Equal("alice@rserver.wiki", opts.ResolveLoginEmail("Alice"));
         Assert.Equal("custom@example.com", opts.ResolveLoginEmail("custom@example.com"));
         Assert.True(opts.IsBootstrapAdminEmail("radu@rserver.wiki"));
         Assert.True(opts.IsBootstrapAdminEmail("radumrusu@gmail.com"));
+        Assert.True(opts.IsBootstrapAdminEmail("radurusu@yahoo.com"));
+        Assert.False(opts.IsBootstrapAdminEmail("stranger@example.com"));
+    }
+}
+
+public sealed class AdminAuthAndOfflineSyncTests
+{
+    private readonly MarkdigMarkdownService _markdown = new();
+    private readonly DiffPlexDiffService _diff = new();
+
+    [Fact]
+    public async Task FirebaseAuthService_AuthorizesBuiltInAdminRadurusuYahooWithUnverifiedPasswordProvider()
+    {
+        var repo = new InMemoryWikiRepository(_markdown);
+        var opts = Microsoft.Extensions.Options.Options.Create(new WikiOptions());
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<FirebaseAuthService>.Instance;
+        var authService = new FirebaseAuthService(opts, repo, logger);
+
+        // 1. Firebase Console Email/Password account for radurusu@yahoo.com (email_verified = false) -> Authorized Admin
+        var passwordClaims = new Dictionary<string, object>
+        {
+            ["email"] = "radurusu@yahoo.com",
+            ["email_verified"] = false,
+            ["firebase"] = new Dictionary<string, object> { ["sign_in_provider"] = "password" }
+        };
+        var yahooAdmin = await authService.EvaluateTokenClaimsAsync("uid-yahoo", passwordClaims);
+        Assert.True(yahooAdmin.IsAllowedUser);
+        Assert.True(yahooAdmin.IsAdmin);
+        Assert.Equal(WikiRoles.Admin, yahooAdmin.Role);
+
+        // 2. Unverified Google OAuth token is still rejected
+        var unverifiedGoogleClaims = new Dictionary<string, object>
+        {
+            ["email"] = "radurusu@yahoo.com",
+            ["email_verified"] = false,
+            ["firebase"] = new Dictionary<string, object> { ["sign_in_provider"] = "google.com" }
+        };
+        var rejectedGoogle = await authService.EvaluateTokenClaimsAsync("uid-google-unverified", unverifiedGoogleClaims);
+        Assert.False(rejectedGoogle.IsAllowedUser);
+
+        // 3. Unknown email with password provider is still rejected
+        var unknownClaims = new Dictionary<string, object>
+        {
+            ["email"] = "unknown@example.com",
+            ["email_verified"] = true,
+            ["firebase"] = new Dictionary<string, object> { ["sign_in_provider"] = "password" }
+        };
+        var rejectedUnknown = await authService.EvaluateTokenClaimsAsync("uid-unknown", unknownClaims);
+        Assert.False(rejectedUnknown.IsAllowedUser);
+    }
+
+    [Fact]
+    public async Task SqliteOfflineAndWebSync_FullRoundTripWithConflictsAttachmentsAndRevisions()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"rserver-wiki-test-{Guid.NewGuid():N}.db");
+        try
+        {
+            var driveHelper = new GoogleDriveUploadHelper(new HttpClient());
+            var wikiOpts = Microsoft.Extensions.Options.Options.Create(new WikiOptions { SqlitePath = dbPath, StorageMode = "Sqlite" });
+
+            // --- 1. Seed Cloud Repository ---
+            var cloudRepo = new InMemoryWikiRepository(_markdown);
+            var cloudSearch = new InMemorySearchIndexService(cloudRepo, _markdown);
+            var cloudExporter = new StaticSiteZipExporter(cloudRepo, _markdown, driveHelper);
+            var cloudSync = new WikiSyncService(cloudRepo, _diff, cloudSearch, driveHelper, wikiOpts);
+
+            var cloudImgBytes = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3 };
+            await cloudRepo.SaveAttachmentAsync(new WikiAttachment
+            {
+                Id = "cloudimg1",
+                PageSlug = "home",
+                FileName = "banner.png",
+                ContentType = "image/png",
+                SizeBytes = cloudImgBytes.Length,
+                IsImage = true,
+                Sha256 = Convert.ToHexStringLower(SHA256.HashData(cloudImgBytes)),
+                OwnerId = "admin-uid"
+            }, cloudImgBytes);
+
+            await cloudRepo.SavePageAsync(new SavePageRequest("home", "Home", "Welcome ![Banner](/wiki/files/cloudimg1)", true, ["main"], "init", 0, "admin-uid", "radurusu@yahoo.com"));
+            await cloudRepo.SavePageAsync(new SavePageRequest("guide", "Guide", "Initial guide content", true, ["docs"], "init", 0, "admin-uid", "radurusu@yahoo.com"));
+            await cloudRepo.SavePageAsync(new SavePageRequest("conflict-doc", "Conflict Doc", "Base line 1\nBase line 2", true, ["ops"], "init", 0, "admin-uid", "radurusu@yahoo.com"));
+            await cloudRepo.SavePageAsync(new SavePageRequest("obsolete", "Obsolete Page", "Will be deleted offline", true, [], "init", 0, "admin-uid", "radurusu@yahoo.com"));
+
+            // --- 2. Export v2 ZIP from Cloud ---
+            using var cloudZipMs = new MemoryStream();
+            await cloudExporter.ExportToStreamAsync(cloudZipMs, new StaticExportOptions(IncludePrivatePages: true, IncludeBinaryAttachments: true, IncludeRevisions: true), "body{}");
+            cloudZipMs.Position = 0;
+
+            using (var checkZip = new ZipArchive(cloudZipMs, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                Assert.NotNull(checkZip.GetEntry("revisions/home.json"));
+                using var sr = new StreamReader(checkZip.GetEntry("manifest.json")!.Open());
+                var manifestText = await sr.ReadToEndAsync();
+                Assert.Contains("\"schemaVersion\": 2", manifestText);
+            }
+            cloudZipMs.Position = 0;
+
+            // --- 3. Import Cloud ZIP into Local SQLite Offline Repository ---
+            var sqliteRepo = new SqliteWikiRepository(dbPath, _markdown);
+            var offlineSearch = new InMemorySearchIndexService(sqliteRepo, _markdown);
+            var offlineSync = new WikiSyncService(sqliteRepo, _diff, offlineSearch, driveHelper, wikiOpts);
+
+            var importRes = await offlineSync.ImportZipIntoLocalAsync(cloudZipMs, cleanReplace: false);
+            Assert.Equal(4, importRes.ImportedPages);
+            Assert.Equal(1, importRes.ImportedAttachments);
+            Assert.Equal(0, (await sqliteRepo.GetSyncStatusAsync()).TotalDirtyCount);
+            Assert.Equal(cloudImgBytes, await sqliteRepo.GetAttachmentBytesAsync("cloudimg1"));
+
+            // --- 4. Perform Offline Edits in SQLite ---
+            // 4a. Clean fast-forward edit to "guide"
+            var guideEdit = await sqliteRepo.SavePageAsync(new SavePageRequest("guide", "Guide", "Updated offline guide content", true, ["docs", "offline"], "offline edit", 1, "offline-admin", "radu@rserver.wiki"));
+            Assert.True(guideEdit.CreatedNewRevision);
+            Assert.Equal(2, guideEdit.Page.CurrentVersion);
+
+            // 4b. New private page + new offline image
+            var offlineImgBytes = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 9, 8, 7 };
+            await sqliteRepo.SaveAttachmentAsync(new WikiAttachment
+            {
+                Id = "offimg01",
+                PageSlug = "offline-note",
+                FileName = "sketch.png",
+                ContentType = "image/png",
+                SizeBytes = offlineImgBytes.Length,
+                IsImage = true,
+                Sha256 = Convert.ToHexStringLower(SHA256.HashData(offlineImgBytes)),
+                OwnerId = "offline-admin"
+            }, offlineImgBytes);
+            await sqliteRepo.SavePageAsync(new SavePageRequest("offline-note", "Offline Note", "Private note ![Sketch](/wiki/files/offimg01)", false, ["personal"], "created offline", 0, "offline-admin", "radu@rserver.wiki"));
+
+            // 4c. Edit "conflict-doc" offline AND concurrently edit it in Cloud -> triggers 3-way conflict
+            await sqliteRepo.SavePageAsync(new SavePageRequest("conflict-doc", "Conflict Doc", "Base line 1\nOffline change", true, ["ops"], "offline change", 1, "offline-admin", "radu@rserver.wiki"));
+            await cloudRepo.SavePageAsync(new SavePageRequest("conflict-doc", "Conflict Doc", "Base line 1\nCloud v2 change", true, ["ops"], "cloud edit", 1, "admin-uid", "radurusu@yahoo.com"));
+
+            // 4d. Delete "obsolete" offline
+            Assert.True(await sqliteRepo.DeletePageAsync("obsolete", "radu@rserver.wiki"));
+
+            var dirtyStatus = await sqliteRepo.GetSyncStatusAsync();
+            Assert.Equal(3, dirtyStatus.DirtyPageCount); // guide, offline-note, conflict-doc
+            Assert.Equal(1, dirtyStatus.DirtyDeletedPageCount); // obsolete
+            Assert.Equal(1, dirtyStatus.DirtyAttachmentCount); // offimg01
+
+            // --- 5. Export Compact Offline Changes ZIP ---
+            using var changesZipMs = new MemoryStream();
+            await offlineSync.ExportOfflineChangesZipAsync(changesZipMs);
+            changesZipMs.Position = 0;
+
+            // --- 6. Upload to Web Cloud Sync & Preview ---
+            var preview = await cloudSync.BuildWebSyncPreviewAsync(changesZipMs, "rserver-wiki-sync.zip", "admin-uid");
+            var newItem = Assert.Single(preview.Pages, p => p.Slug == "offline-note");
+            Assert.Equal(SyncItemClassification.New, newItem.Classification);
+            Assert.True(newItem.DefaultSelected);
+            Assert.False(newItem.IncomingIsPublic);
+
+            var cleanItem = Assert.Single(preview.Pages, p => p.Slug == "guide");
+            Assert.Equal(SyncItemClassification.CleanUpdate, cleanItem.Classification);
+            Assert.True(cleanItem.DefaultSelected);
+
+            var conflictItem = Assert.Single(preview.Pages, p => p.Slug == "conflict-doc");
+            Assert.Equal(SyncItemClassification.Conflict, conflictItem.Classification);
+            Assert.False(conflictItem.DefaultSelected); // Safe default: Keep Cloud
+            Assert.NotNull(conflictItem.ConflictDiff);
+
+            var deleteItem = Assert.Single(preview.Pages, p => p.Slug == "obsolete");
+            Assert.Equal(SyncItemClassification.Delete, deleteItem.Classification);
+            Assert.False(deleteItem.DefaultSelected); // Safe default: Opt-in delete
+
+            var newAtt = Assert.Single(preview.Attachments, a => a.Id == "offimg01");
+            Assert.Equal(SyncItemClassification.New, newAtt.Classification);
+            Assert.True(newAtt.DefaultSelected);
+
+            // --- 7. Apply Approved Changes (including conflict resolution + delete) ---
+            var summary = await cloudSync.ApplyWebSyncAsync(
+                new SyncApplySelection(
+                    preview.PreviewId,
+                    ApplySlugs: new HashSet<string>(["offline-note", "guide", "conflict-doc"], StringComparer.OrdinalIgnoreCase),
+                    DeleteSlugs: new HashSet<string>(["obsolete"], StringComparer.OrdinalIgnoreCase),
+                    ApplyAttachmentIds: new HashSet<string>(["offimg01"], StringComparer.OrdinalIgnoreCase),
+                    DeleteAttachmentIds: new HashSet<string>(StringComparer.OrdinalIgnoreCase)),
+                adminUid: "admin-uid",
+                adminEmail: "radurusu@yahoo.com");
+
+            Assert.Equal(1, summary.CreatedPages);
+            Assert.Equal(1, summary.UpdatedPages);
+            Assert.Equal(1, summary.ConflictResolvedPages);
+            Assert.Equal(1, summary.DeletedPages);
+            Assert.Equal(1, summary.UploadedAttachments);
+
+            // Verify private visibility preserved & attachment ID preserved
+            var syncedPrivate = await cloudRepo.GetPageAsync("offline-note");
+            Assert.NotNull(syncedPrivate);
+            Assert.False(syncedPrivate!.IsPublic);
+            Assert.Equal(offlineImgBytes, await cloudRepo.GetAttachmentBytesAsync("offimg01"));
+
+            // Verify zero-data-loss conflict resolution: Cloud v2 is still preserved in history, offline became v3!
+            var resolvedConflict = await cloudRepo.GetPageAsync("conflict-doc");
+            Assert.Equal(3, resolvedConflict!.CurrentVersion);
+            Assert.Contains("Offline change", resolvedConflict.Content);
+            var cloudV2 = await cloudRepo.GetRevisionAsync("conflict-doc", 2);
+            Assert.NotNull(cloudV2);
+            Assert.Contains("Cloud v2 change", cloudV2!.Content);
+
+            Assert.Null(await cloudRepo.GetPageAsync("obsolete"));
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var p = dbPath + suffix;
+                if (File.Exists(p)) File.Delete(p);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task WikiSyncService_RejectsZipSlipTraversalPaths()
+    {
+        var repo = new InMemoryWikiRepository(_markdown);
+        var search = new InMemorySearchIndexService(repo, _markdown);
+        var sync = new WikiSyncService(
+            repo,
+            _diff,
+            search,
+            new GoogleDriveUploadHelper(new HttpClient()),
+            Microsoft.Extensions.Options.Options.Create(new WikiOptions()));
+
+        using var badZip = new MemoryStream();
+        using (var archive = new ZipArchive(badZip, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("../../etc/evil.md");
+            await using var s = entry.Open();
+            await s.WriteAsync(Encoding.UTF8.GetBytes("bad"));
+        }
+        badZip.Position = 0;
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            sync.BuildWebSyncPreviewAsync(badZip, "evil.zip", "admin-uid"));
     }
 }
 

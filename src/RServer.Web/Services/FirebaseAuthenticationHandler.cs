@@ -66,7 +66,9 @@ public sealed class FirebaseAuthenticationHandler : AuthenticationHandler<Authen
 
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
-        if (Request.Path.StartsWithSegments("/api") || Request.Path.StartsWithSegments("/admin/export-zip"))
+        if (Request.Path.StartsWithSegments("/api") ||
+            Request.Path.StartsWithSegments("/admin/export-zip") ||
+            Request.Path.StartsWithSegments("/admin/sync/export-changes"))
         {
             Response.StatusCode = StatusCodes.Status401Unauthorized;
             return Task.CompletedTask;

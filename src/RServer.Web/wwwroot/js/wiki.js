@@ -121,6 +121,17 @@
     });
   }
 
+  // Sync Offline Copy apply form: forward in-memory Drive token when connected
+  const syncApplyForm = document.getElementById('sync-apply-form');
+  if (syncApplyForm) {
+    syncApplyForm.addEventListener('submit', () => {
+      const tokenField = document.getElementById('sync-drive-token');
+      if (tokenField && window.__rserverDriveToken && Date.now() < window.__rserverDriveTokenExp) {
+        tokenField.value = window.__rserverDriveToken;
+      }
+    });
+  }
+
   function escapeHtml(s) {
     return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }

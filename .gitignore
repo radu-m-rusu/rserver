@@ -27,3 +27,9 @@ appsettings.Local.json
 *credentials*.json
 *client_secret*.json
 firebase-adminsdk*.json
+
+# Local offline SQLite data
+data/
+*.db
+*.db-wal
+*.db-shm

@@ -27,6 +27,10 @@
           <button id="download-zip-btn" type="submit" class="btn btn-secondary">
             ⬇ Download Website as ZIP
           </button>
+          @if (Model.IsAdmin)
+          {
+            <a href="/wiki/admin/sync" class="btn btn-ghost">⇅ Sync Offline Copy</a>
+          }
         </form>
       </div>
     </section>

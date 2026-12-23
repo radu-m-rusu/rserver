@@ -361,5 +361,27 @@ public static class ApiEndpoints
             ms.Position = 0;
             await ms.CopyToAsync(ctx.Response.Body, ct);
         }).RequireAuthorization("WikiEditor");
+
+        // Offline-mode compact changes ZIP export for syncing back to live wiki
+        app.MapPost("/admin/sync/export-changes", async (
+            HttpContext ctx,
+            IWikiSyncService syncService,
+            IAntiforgery antiforgery,
+            CancellationToken ct) =>
+        {
+            await antiforgery.ValidateRequestAsync(ctx);
+
+            var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss");
+            var fileName = $"rserver-wiki-sync-{stamp}Z.zip";
+
+            ctx.Response.ContentType = "application/zip";
+            ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}\"";
+            ctx.Response.Headers.CacheControl = "no-store";
+
+            using var ms = new MemoryStream();
+            await syncService.ExportOfflineChangesZipAsync(ms, ct);
+            ms.Position = 0;
+            await ms.CopyToAsync(ctx.Response.Body, ct);
+        }).RequireAuthorization("WikiAdmin");
     }
 }

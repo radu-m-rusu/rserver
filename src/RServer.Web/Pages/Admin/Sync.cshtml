@@ -1,0 +1,394 @@
+@page "/admin/sync"
+@model RServer.Web.Pages.Admin.SyncModel
+@using RServer.Wiki.Models
+@{
+    ViewData["Title"] = Model.IsOfflineMode ? "Offline Sync & Archive" : "Sync Offline Copy";
+}
+
+<section class="diff-shell">
+  <div class="page-header">
+    <div>
+      <h1>@(Model.IsOfflineMode ? "Offline Sync & Archive" : "Sync Offline Copy")</h1>
+      <p class="muted">
+        @if (Model.IsOfflineMode)
+        {
+          <span>Import a downloaded wiki ZIP to edit offline, then export your changes to apply back to the live site.</span>
+        }
+        else
+        {
+          <span>Upload an Offline Changes ZIP (or full Offline Website ZIP) to preview differences and safely apply updates to the live wiki.</span>
+        }
+      </p>
+    </div>
+    <div class="page-actions">
+      <a href="/wiki" class="btn btn-ghost">← Back to Wiki</a>
+    </div>
+  </div>
+
+  @if (!string.IsNullOrEmpty(Model.StatusMessage))
+  {
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+  }
+  @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+  {
+    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+  }
+
+  @if (Model.IsOfflineMode && Model.OfflineStatus is not null)
+  {
+    var st = Model.OfflineStatus;
+    <section class="sync-stats-grid">
+      <div class="sync-stat-card">
+        <div class="sync-stat-label">Local Pages</div>
+        <div class="sync-stat-value">@st.TotalPages</div>
+      </div>
+      <div class="sync-stat-card">
+        <div class="sync-stat-label">Local Files</div>
+        <div class="sync-stat-value">@st.TotalAttachments</div>
+      </div>
+      <div class="sync-stat-card">
+        <div class="sync-stat-label">Unsynced Page Edits</div>
+        <div class="sync-stat-value">@(st.DirtyPageCount + st.DirtyDeletedPageCount)</div>
+      </div>
+      <div class="sync-stat-card">
+        <div class="sync-stat-label">Unsynced File Changes</div>
+        <div class="sync-stat-value">@(st.DirtyAttachmentCount + st.DirtyDeletedAttachmentCount)</div>
+      </div>
+    </section>
+
+    <div class="sync-two-col">
+      <section class="owner-toolbar-card">
+        <h2 style="margin-top:0; font-size:1.1rem;">1. Import Downloaded Wiki ZIP</h2>
+        <p class="muted small">
+          Restore pages, revision history, embedded images, and attachments from a ZIP exported from the live wiki.
+          @if (!string.IsNullOrEmpty(st.LastImportAtUtc))
+          {
+            <br /><span>Last import: <code>@st.LastImportAtUtc</code></span>
+          }
+        </p>
+        <form method="post" asp-page-handler="ImportZip" enctype="multipart/form-data" class="sync-upload-form">
+          @Html.AntiForgeryToken()
+          <div class="form-group">
+            <label for="import-zip-file">Downloaded ZIP archive</label>
+            <input id="import-zip-file" type="file" name="ZipFile" accept=".zip,application/zip" required />
+          </div>
+          <label class="checkbox-inline">
+            <input type="checkbox" name="CleanReplace" value="true" />
+            <span>Clean replace local copy (discards unsynced local edits)</span>
+          </label>
+          <div class="sync-form-actions">
+            <button type="submit" class="btn btn-primary">Import ZIP Snapshot</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="owner-toolbar-card">
+        <h2 style="margin-top:0; font-size:1.1rem;">2. Export Changes for Live Wiki</h2>
+        <p class="muted small">
+          Generates a compact sync archive containing only your offline edits, new pages, deletes, and new files. Upload it at <code>/wiki/admin/sync</code> on the live site.
+        </p>
+        <div class="sync-form-actions" style="margin-top:1rem;">
+          <form method="post" action="/wiki/admin/sync/export-changes">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-primary" disabled="@(st.TotalDirtyCount == 0)">
+              ⬇ Export Offline Changes ZIP (@st.TotalDirtyCount)
+            </button>
+          </form>
+          @if (st.TotalDirtyCount > 0)
+          {
+            <form method="post" asp-page-handler="MarkClean" onsubmit="return confirm('Mark all local changes as synced? Only do this after you have applied them to the live wiki.');">
+              @Html.AntiForgeryToken()
+              <button type="submit" class="btn btn-ghost">Mark All Synced</button>
+            </form>
+          }
+        </div>
+        @if (st.TotalDirtyCount == 0)
+        {
+          <p class="muted small" style="margin-top:0.75rem;">No unsynced offline edits yet. Edit or create pages locally and they will appear here.</p>
+        }
+      </section>
+    </div>
+
+    @if (Model.ImportResult is { Warnings.Count: > 0 })
+    {
+      <section class="alert alert-info">
+        <strong>Import Notes:</strong>
+        <ul>
+          @foreach (var w in Model.ImportResult.Warnings)
+          {
+            <li>@w</li>
+          }
+        </ul>
+      </section>
+    }
+  }
+  else
+  {
+    <section class="owner-toolbar-card">
+      <h2 style="margin-top:0; font-size:1.1rem;">Upload Offline ZIP to Preview Changes</h2>
+      <p class="muted small">
+        Nothing is written until you review the comparison table below and click <strong>Apply Selected Changes</strong>.
+        Existing page history is never overwritten — every applied edit creates a new sequential version.
+      </p>
+      <form method="post" asp-page-handler="Preview" enctype="multipart/form-data" class="sync-upload-form">
+        @Html.AntiForgeryToken()
+        <div class="sync-inline-upload">
+          <input id="sync-zip-file" type="file" name="ZipFile" accept=".zip,application/zip" required />
+          <button type="submit" class="btn btn-primary">Preview Changes</button>
+        </div>
+      </form>
+    </section>
+
+    @if (Model.ApplySummary is not null)
+    {
+      var sum = Model.ApplySummary;
+      <section class="owner-toolbar-card" style="margin-top:1.25rem;">
+        <h2 style="margin-top:0; font-size:1.1rem;">Sync Complete</h2>
+        <div class="sync-stats-grid">
+          <div class="sync-stat-card"><div class="sync-stat-label">Created</div><div class="sync-stat-value">@sum.CreatedPages</div></div>
+          <div class="sync-stat-card"><div class="sync-stat-label">Updated</div><div class="sync-stat-value">@sum.UpdatedPages</div></div>
+          <div class="sync-stat-card"><div class="sync-stat-label">Conflicts Resolved</div><div class="sync-stat-value">@sum.ConflictResolvedPages</div></div>
+          <div class="sync-stat-card"><div class="sync-stat-label">Files Uploaded</div><div class="sync-stat-value">@sum.UploadedAttachments</div></div>
+        </div>
+        @if (sum.AppliedSlugs.Count > 0)
+        {
+          <h3>Updated Pages</h3>
+          <ul class="attachment-list">
+            @foreach (var slug in sum.AppliedSlugs)
+            {
+              <li>
+                <a href="/wiki/p/@slug">@slug</a>
+                <span class="muted">·</span>
+                <a href="/wiki/p/@slug/history" class="small">View History</a>
+              </li>
+            }
+          </ul>
+        }
+        @if (sum.Warnings.Count > 0)
+        {
+          <div class="alert alert-info" style="margin-top:1rem;">
+            <strong>Notes:</strong>
+            <ul>
+              @foreach (var w in sum.Warnings)
+              {
+                <li>@w</li>
+              }
+            </ul>
+          </div>
+        }
+      </section>
+    }
+
+    @if (Model.Preview is not null)
+    {
+      var prev = Model.Preview;
+      <section style="margin-top:1.5rem;">
+        <div class="page-header">
+          <div>
+            <h2 style="margin:0;">Dry-Run Preview: <code>@prev.SourceFileName</code></h2>
+            <div class="meta-row" style="margin-top:0.4rem;">
+              <span class="badge badge-sync-new">@prev.NewPageCount New</span>
+              <span class="badge badge-sync-update">@prev.CleanUpdateCount Clean Updates</span>
+              @if (prev.ConflictCount > 0)
+              {
+                <span class="badge badge-sync-conflict">@prev.ConflictCount Conflicts</span>
+              }
+              @if (prev.DeletePageCount > 0)
+              {
+                <span class="badge badge-sync-delete">@prev.DeletePageCount Deletes</span>
+              }
+              <span class="badge">@prev.UnchangedPageCount Unchanged</span>
+              @if (prev.NewAttachmentCount > 0)
+              {
+                <span class="badge badge-sync-new">@prev.NewAttachmentCount New Files</span>
+              }
+            </div>
+          </div>
+        </div>
+
+        @if (prev.Warnings.Count > 0)
+        {
+          <div class="alert alert-info">
+            <ul>
+              @foreach (var w in prev.Warnings)
+              {
+                <li>@w</li>
+              }
+            </ul>
+          </div>
+        }
+
+        <form id="sync-apply-form" method="post" asp-page-handler="Apply">
+          @Html.AntiForgeryToken()
+          <input type="hidden" name="PreviewId" value="@prev.PreviewId" />
+          <input type="hidden" name="DriveAccessToken" id="sync-drive-token" value="" />
+
+          @if (prev.Pages.Count > 0)
+          {
+            <h3>Pages (@prev.Pages.Count)</h3>
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th style="width:40px;">Apply</th>
+                  <th>Page</th>
+                  <th>Status</th>
+                  <th>Live Version</th>
+                  <th>Incoming Visibility</th>
+                </tr>
+              </thead>
+              <tbody>
+                @foreach (var item in prev.Pages)
+                {
+                  var badgeClass = item.Classification switch
+                  {
+                      SyncItemClassification.New => "badge-sync-new",
+                      SyncItemClassification.CleanUpdate => "badge-sync-update",
+                      SyncItemClassification.Conflict => "badge-sync-conflict",
+                      SyncItemClassification.Delete => "badge-sync-delete",
+                      _ => ""
+                  };
+                  var statusLabel = item.Classification switch
+                  {
+                      SyncItemClassification.New => "New Page",
+                      SyncItemClassification.CleanUpdate => "Clean Update",
+                      SyncItemClassification.Conflict => "Conflict",
+                      SyncItemClassification.Delete => "Delete",
+                      _ => "Unchanged"
+                  };
+                  <tr>
+                    <td>
+                      @if (item.Classification == SyncItemClassification.Delete)
+                      {
+                        <input type="checkbox" name="DeleteSlugs" value="@item.Slug" checked="@item.DefaultSelected" />
+                      }
+                      else if (item.Classification != SyncItemClassification.Unchanged)
+                      {
+                        <input type="checkbox" name="ApplySlugs" value="@item.Slug" checked="@item.DefaultSelected" />
+                      }
+                      else
+                      {
+                        <span class="muted">—</span>
+                      }
+                    </td>
+                    <td>
+                      <strong>@item.Title</strong>
+                      <div class="muted small"><code>/wiki/p/@item.Slug</code></div>
+                    </td>
+                    <td><span class="badge @badgeClass">@statusLabel</span></td>
+                    <td class="muted">
+                      @(item.CloudVersion.HasValue ? $"v{item.CloudVersion}" : "Not in live wiki")
+                      @if (item.BaseCloudVersion.HasValue && item.Classification == SyncItemClassification.Conflict)
+                      {
+                        <div class="small">Offline based on v@item.BaseCloudVersion</div>
+                      }
+                    </td>
+                    <td>
+                      @if (item.IncomingIsPublic)
+                      {
+                        <span class="badge badge-public">Public</span>
+                      }
+                      else
+                      {
+                        <span class="badge badge-private">Private</span>
+                      }
+                    </td>
+                  </tr>
+
+                  @if (item.Classification == SyncItemClassification.Conflict && item.ConflictDiff is not null)
+                  {
+                    var diff = item.ConflictDiff;
+                    <tr>
+                      <td colspan="5" style="padding:0.5rem 0.75rem; background:var(--bg-subtle);">
+                        <details class="conflict-details" open>
+                          <summary>
+                            <strong>Inspect Conflict Diff for @item.Slug</strong>
+                            <span class="diff-stat-add">+@diff.AddedLines</span>
+                            <span class="diff-stat-del">-@diff.RemovedLines</span>
+                            <span class="muted small"> — Unchecked keeps live v@item.CloudVersion; checking applies offline copy as v@(item.CloudVersion + 1) while preserving v@item.CloudVersion in History.</span>
+                          </summary>
+                          <div class="diff-table-wrap" style="margin-top:0.6rem;">
+                            <table class="diff-table diff-split">
+                              <thead>
+                                <tr>
+                                  <th colspan="2">Live Wiki (v@diff.FromRevision.Version)</th>
+                                  <th colspan="2">Incoming Offline Copy</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                @foreach (var row in diff.SideBySideRows)
+                                {
+                                  <tr>
+                                    <td class="diff-ln diff-@row.OldChangeType">@row.OldLineNumber</td>
+                                    <td class="diff-code diff-@row.OldChangeType">@foreach (var seg in row.OldSegments){<span class="seg-@seg.ChangeType">@seg.Text</span>}</td>
+                                    <td class="diff-ln diff-@row.NewChangeType">@row.NewLineNumber</td>
+                                    <td class="diff-code diff-@row.NewChangeType">@foreach (var seg in row.NewSegments){<span class="seg-@seg.ChangeType">@seg.Text</span>}</td>
+                                  </tr>
+                                }
+                              </tbody>
+                            </table>
+                          </div>
+                        </details>
+                      </td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          }
+
+          @if (prev.Attachments.Count > 0)
+          {
+            <h3 style="margin-top:1.5rem;">Attachments &amp; Images (@prev.Attachments.Count)</h3>
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th style="width:40px;">Apply</th>
+                  <th>File</th>
+                  <th>Page</th>
+                  <th>Size</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                @foreach (var att in prev.Attachments)
+                {
+                  var attBadge = att.Classification switch
+                  {
+                      SyncItemClassification.New => "badge-sync-new",
+                      SyncItemClassification.Delete => "badge-sync-delete",
+                      _ => ""
+                  };
+                  <tr>
+                    <td>
+                      @if (att.Classification == SyncItemClassification.New)
+                      {
+                        <input type="checkbox" name="ApplyAttachmentIds" value="@att.Id" checked="@att.DefaultSelected" />
+                      }
+                      else if (att.Classification == SyncItemClassification.Delete)
+                      {
+                        <input type="checkbox" name="DeleteAttachmentIds" value="@att.Id" checked="@att.DefaultSelected" />
+                      }
+                      else
+                      {
+                        <span class="muted">—</span>
+                      }
+                    </td>
+                    <td><strong>@att.FileName</strong> <span class="muted small">(@att.Id)</span></td>
+                    <td><code>@att.PageSlug</code></td>
+                    <td class="muted">@WikiPageModelBase.FormatBytes(att.SizeBytes)</td>
+                    <td><span class="badge @attBadge">@att.Classification</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          <div class="sync-form-actions" style="margin-top:1.25rem;">
+            <button type="submit" class="btn btn-primary">Apply Selected Changes</button>
+            <a href="/wiki/admin/sync" class="btn btn-ghost">Cancel</a>
+          </div>
+        </form>
+      </section>
+    }
+  }
+</section>

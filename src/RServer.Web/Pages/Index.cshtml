@@ -1,0 +1,141 @@
+@page
+@model RServer.Web.Pages.IndexModel
+@{
+    ViewData["Title"] = Model.HomePage?.Title ?? "Home";
+}
+
+<article class="wiki-article">
+  @if (Model.IsEditor)
+  {
+    <section class="owner-toolbar-card">
+      <div class="owner-toolbar-header">
+        <div>
+          <strong>Offline Archive</strong>
+          <span class="muted">Download a complete static copy of this wiki (including embedded images) to view offline in any browser.</span>
+        </div>
+        <form id="export-zip-form" method="post" action="/wiki/admin/export-zip" class="export-zip-form">
+          @Html.AntiForgeryToken()
+          <input type="hidden" name="driveAccessToken" id="export-drive-token" value="" />
+          <label class="checkbox-inline">
+            <input type="checkbox" name="includePrivate" value="true" checked />
+            <span>Include private pages</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" name="includeBinaries" value="true" checked />
+            <span>Include binary files</span>
+          </label>
+          <button id="download-zip-btn" type="submit" class="btn btn-secondary">
+            ⬇ Download Website as ZIP
+          </button>
+        </form>
+      </div>
+    </section>
+  }
+
+  @if (Model.HomePage is not null)
+  {
+    <div class="page-header">
+      <div>
+        <h1>@Model.HomePage.Title</h1>
+        <div class="meta-row">
+          @if (Model.HomePage.IsPublic)
+          {
+            <span class="badge badge-public">Public</span>
+          }
+          else
+          {
+            <span class="badge badge-private">Private</span>
+          }
+          <span class="muted">v@Model.HomePage.CurrentVersion · Updated @Model.HomePage.UpdatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
+        </div>
+        @if (Model.HomePage.Tags.Count > 0)
+        {
+          <div class="tag-row">
+            @foreach (var tag in Model.HomePage.Tags)
+            {
+              <a class="tag" href="/wiki/search?q=@Uri.EscapeDataString(tag)">#@tag</a>
+            }
+          </div>
+        }
+      </div>
+      <div class="page-actions">
+        <a href="/wiki/p/home/history" class="btn btn-ghost">History (v@Model.HomePage.CurrentVersion)</a>
+        @if (Model.IsEditor)
+        {
+          <a href="/wiki/p/home/edit" class="btn btn-primary">Edit Home</a>
+        }
+      </div>
+    </div>
+
+    <div class="markdown-body">
+      @Html.Raw(Model.RenderedHomeHtml)
+    </div>
+
+    @if (Model.HomeAttachments.Count > 0)
+    {
+      <section class="attachments-panel">
+        <h3>Attachments (@Model.HomeAttachments.Count)</h3>
+        <ul class="attachment-list">
+          @foreach (var att in Model.HomeAttachments)
+          {
+            <li>
+              <a href="/wiki/files/@att.Id" target="_blank" rel="noopener">@att.FileName</a>
+              <span class="muted">(@WikiPageModelBase.FormatBytes(att.SizeBytes))</span>
+              @if (!string.IsNullOrEmpty(att.DriveWebViewLink))
+              {
+                <a class="muted drive-link" href="@att.DriveWebViewLink" target="_blank" rel="noopener">Drive (@att.StorageFolder)</a>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+  else
+  {
+    <div class="empty-hero">
+      <h1>Welcome to rserver Wiki</h1>
+      <p class="muted">A personal knowledge base with Markdown editing, per-page public/private visibility, full version history with diffs, search, and offline ZIP export.</p>
+      @if (Model.IsEditor)
+      {
+        <div class="hero-actions">
+          <a href="/wiki/p/home/edit" class="btn btn-primary">Create Home Page</a>
+          <a href="/wiki/new" class="btn btn-secondary">Create Another Page</a>
+        </div>
+      }
+      else
+      {
+        <div class="hero-actions">
+          <a href="/wiki/login" class="btn btn-primary">Sign in to Create Pages</a>
+        </div>
+      }
+    </div>
+  }
+
+  @if (Model.RecentPages.Count > 0)
+  {
+    <section class="recent-section">
+      <h2>All Pages</h2>
+      <div class="page-grid">
+        @foreach (var p in Model.RecentPages)
+        {
+          <a class="page-card" href="/wiki/p/@p.Slug">
+            <div class="page-card-top">
+              <strong>@p.Title</strong>
+              @if (p.IsPublic)
+              {
+                <span class="badge badge-public">Public</span>
+              }
+              else
+              {
+                <span class="badge badge-private">Private</span>
+              }
+            </div>
+            <p class="muted">@p.Excerpt</p>
+            <div class="page-card-meta">v@p.CurrentVersion · @p.UpdatedAt.ToString("yyyy-MM-dd")</div>
+          </a>
+        }
+      </div>
+    </section>
+  }
+</article>

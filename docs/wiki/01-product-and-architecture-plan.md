@@ -8,7 +8,7 @@
 
 ## 1. Goals & Scope
 
-Build a fast, low-maintenance personal wiki hosted at `https://rserver.cloud.run/wiki` that stays within **$0/month free-tier quotas** for personal usage while providing full Markdown editing, per-page public/private visibility, version history with diffs and restore, full-text search, and embedded image / binary file uploads.
+Build a fast, low-maintenance personal wiki hosted at `https://rserver.cloud.run/wiki` that stays within **$0/month free-tier quotas** for personal usage while providing full Markdown editing, per-page public/private visibility, version history with diffs and restore, full-text search, embedded image / binary file uploads, and one-click offline static site export as a ZIP archive.
 
 ### Confirmed Requirements
 
@@ -21,6 +21,7 @@ Build a fast, low-maintenance personal wiki hosted at `https://rserver.cloud.run
 | **Search** | Built-in **search box** in the wiki navigation header + full search results page, searching titles, tags, and content while strictly respecting per-page `Public` visibility |
 | **Version History** | Full append-only revision history per page, **diff view** (side-by-side & unified) between any two versions, and **one-click restore** to any earlier version |
 | **File & Image Uploads** | Support embedded images and arbitrary binary file uploads. **Default storage target:** the **`bin`** subfolder of personal Google Drive (`https://drive.google.com/drive/my-drive` → `My Drive/bin`), behind a pluggable `IFileStorageService` that also supports an optional **GCS Bucket** backend |
+| **Offline ZIP Export** | Owner-only **"Download Website as ZIP"** button on the homepage (`/wiki`) exporting a complete, self-contained static HTML copy of the wiki (including all embedded images and attachments) viewable offline directly from an extracted local folder (`file://`) |
 | **Workflow** | All changes delivered via **Pull Requests on feature branches** in `radu-m-rusu/rserver` |
 
 ### Non-Goals (Out of Scope for v1)
@@ -46,6 +47,7 @@ flowchart TB
         Cache["In-Memory Cache<br/>(Page Index + Search Index)"]
         MD["Markdig + HtmlSanitizer"]
         Diff["DiffPlex Diff Engine"]
+        ZipExp["IStaticSiteExporter<br/>(Offline ZIP Builder)"]
         StorageIface["IFileStorageService"]
     end
 
@@ -61,6 +63,9 @@ flowchart TB
     App --> Cache
     App --> MD
     App --> Diff
+    App --> ZipExp
+    ZipExp --> MD
+    ZipExp --> StorageIface
     App -->|"Google.Cloud.Firestore"| FS
     App --> StorageIface
     StorageIface -->|"Default: OAuth2 + Drive API v3"| Drive
@@ -122,13 +127,23 @@ flowchart TB
   - Public immutable attachments include `ETag` and `Cache-Control` headers so browsers cache them and minimize Drive API calls.
 - **Why Personal Google Drive Uses OAuth 2.0 (Not a Service Account):** Google Drive API service accounts have **0 GB storage quota** on personal `@gmail.com` My Drive accounts and fail with `403 storageQuotaExceeded`. Therefore, the app authenticates Drive writes using the owner's **OAuth 2.0 refresh token** (stored encrypted in Secret Manager / protected config) scoped to `My Drive/bin`. See [02-data-model-and-storage.md](./02-data-model-and-storage.md) for the exact OAuth flow.
 
+### 3.5 Offline Static Site Export ("Download Website as ZIP")
+
+- **Homepage Button (Owner-Only):** When signed in as the wiki owner, the wiki homepage (`/wiki`) displays a **"Download Website as ZIP"** button (never rendered to unauthenticated visitors; backend enforces `[Authorize(Policy = "WikiEditor")]` + CSRF antiforgery token on `POST /wiki/admin/export-zip`).
+- **True `file://` Offline Viewing:** Extracting the downloaded ZIP (`rserver-wiki-export-YYYYMMDD-HHmmssZ.zip`) into any local folder and double-clicking `index.html` opens a fully functional static copy of the wiki directly in any browser — **no local web server or internet connection required**:
+  - All internal wiki links (`/wiki/p/{slug}`, `[[wikilinks]]`) are rewritten to relative `.html` file paths (`pages/{slug}.html` / `{slug}.html`).
+  - All embedded images and attachments (`/wiki/files/{attachmentId}`) are fetched once from Google Drive (`My Drive/bin`) / GCS, bundled into `files/`, and rewritten to relative paths (`files/...` or `../files/...`) so every picture renders offline.
+  - All CSS and offline search scripts are bundled locally under `assets/` with zero external CDN dependencies; offline search reads a static JS payload (`assets/search-index.js`) so search works under `file://` without browser CORS errors.
+  - Raw Markdown sources (`markdown/{slug}.md` with YAML frontmatter) and `manifest.json` are included alongside the static HTML so the ZIP also doubles as a complete portable backup.
+- **Default Export Scope:** Includes **all active pages (public + private)**, **all embedded images**, and **all linked binary attachments** by default, with optional compact toggles next to the button (e.g., *Public pages only* and *Images only / skip non-image binaries* for lighter archives).
+
 ---
 
 ## 4. Free-Tier Cost Model & Guardrails
 
 | Component | Free-Tier Allowance | Expected Personal Wiki Usage | Risk & Guardrail |
 | :--- | :--- | :--- | :--- |
-| **Cloud Run** (`us-central1`) | 2M requests, 180K vCPU-s, 360K GiB-s / month | < 5K requests/mo | `--min-instances=0`, `--max-instances=2`, `--memory=512Mi` |
+| **Cloud Run** (`us-central1`) | 2M requests, 180K vCPU-s, 360K GiB-s / month | < 5K requests/mo | `--min-instances=0`, `--max-instances=2`, `--memory=512Mi`, `--timeout=300` |
 | **Cloud Firestore** (1 DB) | 1 GiB storage, 50K reads / 20K writes / 20K deletes per day, 10 GiB egress/mo | < 50 MB, < 500 reads/day | In-memory index cache + HTTP `Cache-Control` headers on public pages |
 | **Personal Google Drive** (`My Drive/bin`) | 5–15 GB free personal storage; Drive API Standard Tier (no cost, 5,000 req/day) | Hundreds of MB – a few GB | Browser `Cache-Control` + `ETag` on `/wiki/files/{id}` avoids repeat Drive downloads |
 | **Firebase Auth** | Free for Google Sign-In / Email-Password | 1 owner user | Owner email allowlist enforced server-side |
@@ -146,7 +161,8 @@ Before we write application code or provision GCP resources, please review these
 1. **Drive Upload Scope Preference:** In `My Drive/bin`, do you want all uploaded files stored flat inside `My Drive/bin` (with unique filename prefixes like `20261223-slug-filename.png`), or organized into per-page subfolders `My Drive/bin/{slug}/`? *(Default in spec: flat inside `My Drive/bin` with clean collision-safe names so it's easy to browse.)*
 2. **Private-Era Revision Protection:** If a page starts private (`v1–v3`) and is later checked `Public` (`v4`), should anonymous visitors only see `v4+` in history/diffs (default in spec), or should history always be owner-only?
 3. **Upload Size Limit:** Default max single-file upload size via Cloud Run: **30 MiB** (fits within Cloud Run HTTP/1.1's 32 MiB limit; larger files can use HTTP/2 streaming or direct resumable upload). Is 30 MiB sufficient, or do you regularly need 100 MB+ binary uploads?
-4. **Custom URL Availability:** Confirm we should target `https://rserver.cloud.run/wiki` (we will verify `rserver.cloud.run` availability once Google Cloud is connected in Phase 6).
+4. **Custom URL Availability:** Confirm we should target `https://rserver.cloud.run/wiki` (we will verify `rserver.cloud.run` availability once Google Cloud is connected in Phase 7).
+5. **ZIP Export Default Scope:** By default, **"Download Website as ZIP"** includes all public + private pages, all embedded images, all linked binary attachments, and raw `.md` backups (with optional toggles for *Public only* or *Images only*). Confirm if that matches what you want.
 
 ---
 

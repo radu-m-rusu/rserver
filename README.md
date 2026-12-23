@@ -7,7 +7,7 @@ Personal server and web apps hosted on Google Cloud Run (`https://rserver.cloud.
 ### `/wiki` — Personal ASP.NET Core Wiki
 - **Target URL:** `https://rserver.cloud.run/wiki`
 - **Stack:** ASP.NET Core (.NET 10 LTS), Cloud Firestore (Free Tier), Personal Google Drive (`My Drive/bin`) for file/image uploads (with optional GCS Bucket provider), Firebase Auth
-- **Key Features:** Public-read by default with per-page `Public` checkbox (checked by default), full-text search box, append-only version history with side-by-side/unified diffs and restore, embedded images & binary file attachments
+- **Key Features:** Public-read by default with per-page `Public` checkbox (checked by default), full-text search box, append-only version history with side-by-side/unified diffs and restore, embedded images & binary file attachments, and owner-only **Download Website as ZIP** offline static export
 
 ## Planning & Implementation Docs
 

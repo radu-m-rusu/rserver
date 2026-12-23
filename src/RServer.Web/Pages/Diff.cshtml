@@ -1,0 +1,96 @@
+@page "/p/{slug}/diff"
+@model RServer.Web.Pages.DiffModel
+@{
+    var diff = Model.Diff!;
+    var pageItem = Model.WikiPageItem!;
+    ViewData["Title"] = $"Diff v{diff.FromRevision.Version} → v{diff.ToRevision.Version}: {pageItem.Title}";
+}
+
+<section class="diff-shell">
+  <div class="page-header">
+    <div>
+      <h1>Diff: @pageItem.Title</h1>
+      <div class="meta-row">
+        <span class="badge">v@diff.FromRevision.Version → v@diff.ToRevision.Version</span>
+        <span class="diff-stat-add">+@diff.AddedLines</span>
+        <span class="diff-stat-del">-@diff.RemovedLines</span>
+      </div>
+    </div>
+    <div class="page-actions">
+      <a href="/wiki/p/@pageItem.Slug/diff?from=@diff.FromRevision.Version&to=@diff.ToRevision.Version&mode=split"
+         class="btn @(diff.Mode == "split" ? "btn-primary" : "btn-ghost") btn-sm">Side-by-Side</a>
+      <a href="/wiki/p/@pageItem.Slug/diff?from=@diff.FromRevision.Version&to=@diff.ToRevision.Version&mode=unified"
+         class="btn @(diff.Mode == "unified" ? "btn-primary" : "btn-ghost") btn-sm">Unified</a>
+      @if (Model.IsEditor && diff.FromRevision.Version != pageItem.CurrentVersion)
+      {
+        <form method="post" asp-page-handler="Restore" asp-route-slug="@pageItem.Slug" asp-route-version="@diff.FromRevision.Version"
+              onsubmit="return confirm('Restore page to v@diff.FromRevision.Version?');">
+          @Html.AntiForgeryToken()
+          <button type="submit" class="btn btn-secondary btn-sm">Restore v@diff.FromRevision.Version</button>
+        </form>
+      }
+      <a href="/wiki/p/@pageItem.Slug/history" class="btn btn-ghost btn-sm">← History</a>
+    </div>
+  </div>
+
+  @if (diff.TitleChanged || diff.VisibilityChanged || diff.TagsChanged)
+  {
+    <div class="meta-diff-box">
+      @if (diff.TitleChanged)
+      {
+        <div><strong>Title:</strong> <del>@diff.FromRevision.Title</del> → <ins>@diff.ToRevision.Title</ins></div>
+      }
+      @if (diff.VisibilityChanged)
+      {
+        <div><strong>Visibility:</strong> <del>@(diff.FromRevision.IsPublic ? "Public" : "Private")</del> → <ins>@(diff.ToRevision.IsPublic ? "Public" : "Private")</ins></div>
+      }
+      @if (diff.TagsChanged)
+      {
+        <div><strong>Tags:</strong> <del>@string.Join(", ", diff.FromRevision.Tags)</del> → <ins>@string.Join(", ", diff.ToRevision.Tags)</ins></div>
+      }
+    </div>
+  }
+
+  @if (diff.Mode == "unified")
+  {
+    <div class="diff-table-wrap">
+      <table class="diff-table diff-unified">
+        <tbody>
+          @foreach (var row in diff.UnifiedRows)
+          {
+            var prefix = row.ChangeType == "inserted" ? "+" : row.ChangeType == "deleted" ? "-" : " ";
+            <tr class="diff-@row.ChangeType">
+              <td class="diff-ln">@row.LineNumber</td>
+              <td class="diff-prefix">@prefix</td>
+              <td class="diff-code">@row.Text</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+  else
+  {
+    <div class="diff-table-wrap">
+      <table class="diff-table diff-split">
+        <thead>
+          <tr>
+            <th colspan="2">v@diff.FromRevision.Version (@diff.FromRevision.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC)</th>
+            <th colspan="2">v@diff.ToRevision.Version (@diff.ToRevision.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC)</th>
+          </tr>
+        </thead>
+        <tbody>
+          @foreach (var row in diff.SideBySideRows)
+          {
+            <tr>
+              <td class="diff-ln diff-@row.OldChangeType">@row.OldLineNumber</td>
+              <td class="diff-code diff-@row.OldChangeType">@foreach (var seg in row.OldSegments){<span class="seg-@seg.ChangeType">@seg.Text</span>}</td>
+              <td class="diff-ln diff-@row.NewChangeType">@row.NewLineNumber</td>
+              <td class="diff-code diff-@row.NewChangeType">@foreach (var seg in row.NewSegments){<span class="seg-@seg.ChangeType">@seg.Text</span>}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

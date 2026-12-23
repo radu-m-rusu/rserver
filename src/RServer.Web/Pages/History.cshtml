@@ -1,0 +1,110 @@
+@page "/p/{slug}/history"
+@model RServer.Web.Pages.HistoryModel
+@{
+    var pageItem = Model.WikiPageItem!;
+    ViewData["Title"] = $"History: {pageItem.Title}";
+}
+
+<article class="wiki-article">
+  <div class="page-header">
+    <div>
+      <h1>Version History: @pageItem.Title</h1>
+      <p class="muted">@Model.Revisions.Count revision(s) recorded. Select any two versions to compare diffs@(Model.IsEditor ? " or restore an earlier version." : ".")</p>
+    </div>
+    <div class="page-actions">
+      <a href="/wiki/p/@pageItem.Slug" class="btn btn-ghost">← Back to Page</a>
+    </div>
+  </div>
+
+  @if (Model.Revisions.Count == 0)
+  {
+    <p class="muted">No visible revisions available.</p>
+  }
+  else
+  {
+    <form method="get" action="/wiki/p/@pageItem.Slug/diff" class="history-compare-form">
+      <div class="history-toolbar">
+        <button type="submit" class="btn btn-primary btn-sm">Compare Selected Versions</button>
+        <label class="checkbox-inline">
+          <input type="radio" name="mode" value="split" checked /> Side-by-side
+        </label>
+        <label class="checkbox-inline">
+          <input type="radio" name="mode" value="unified" /> Unified
+        </label>
+      </div>
+
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>From</th>
+            <th>To</th>
+            <th>Version</th>
+            <th>Summary</th>
+            <th>Visibility</th>
+            <th>Size</th>
+            <th>Updated (UTC)</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (var i = 0; i < Model.Revisions.Count; i++)
+          {
+            var rev = Model.Revisions[i];
+            var prevRev = i + 1 < Model.Revisions.Count ? Model.Revisions[i + 1] : null;
+            var defaultTo = i == 0;
+            var defaultFrom = i == 1 || (Model.Revisions.Count == 1 && i == 0);
+            <tr>
+              <td><input type="radio" name="from" value="@rev.Version" checked="@defaultFrom" aria-label="From v@rev.Version" /></td>
+              <td><input type="radio" name="to" value="@rev.Version" checked="@defaultTo" aria-label="To v@rev.Version" /></td>
+              <td><strong>v@rev.Version</strong></td>
+              <td>
+                @rev.ChangeSummary
+                @if (rev.RestoredFromVersion.HasValue)
+                {
+                  <span class="badge">Restored v@rev.RestoredFromVersion</span>
+                }
+              </td>
+              <td>
+                @if (rev.IsPublic)
+                {
+                  <span class="badge badge-public">Public</span>
+                }
+                else
+                {
+                  <span class="badge badge-private">Private</span>
+                }
+              </td>
+              <td class="muted">@WikiPageModelBase.FormatBytes(rev.SizeBytes)</td>
+              <td class="muted">@rev.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+              <td class="history-actions">
+                @if (prevRev is not null)
+                {
+                  <a href="/wiki/p/@pageItem.Slug/diff?from=@prevRev.Version&to=@rev.Version" class="btn btn-ghost btn-sm">Diff prev</a>
+                }
+                @if (Model.IsEditor && rev.Version != pageItem.CurrentVersion)
+                {
+                  <button type="submit"
+                          form="restore-form-@rev.Version"
+                          class="btn btn-secondary btn-sm"
+                          onclick="return confirm('Restore page to v@rev.Version? This creates a new revision so no history is lost.');">
+                    Restore
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </form>
+
+    @if (Model.IsEditor)
+    {
+      @foreach (var rev in Model.Revisions.Where(r => r.Version != pageItem.CurrentVersion))
+      {
+        <form id="restore-form-@rev.Version" method="post" asp-page-handler="Restore" asp-route-slug="@pageItem.Slug" asp-route-version="@rev.Version" hidden>
+          @Html.AntiForgeryToken()
+        </form>
+      }
+    }
+  }
+</article>

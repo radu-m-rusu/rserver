@@ -1,0 +1,269 @@
+{
+  "entities": {
+    "WikiPage": {
+      "title": "Wiki Page",
+      "description": "Current state of a personal wiki page with public/private visibility and version pointer.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "Normalized URL slug matching the document ID",
+          "maxLength": 120,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Page title",
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "description": "Raw Markdown body",
+          "maxLength": 524288
+        },
+        "excerpt": {
+          "type": "string",
+          "description": "Plain-text summary snippet",
+          "maxLength": 400
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "True when publicly readable (default true); false when owner-only"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Normalized lowercase tags (max 20)"
+        },
+        "currentVersion": {
+          "type": "number",
+          "description": "Monotonically increasing revision number"
+        },
+        "contentHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of page content and visibility",
+          "maxLength": 64
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "maxLength": 128
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Creator email",
+          "maxLength": 320
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Last editor email",
+          "maxLength": 320
+        },
+        "isDeleted": {
+          "type": "boolean",
+          "description": "Soft delete flag"
+        }
+      },
+      "required": [
+        "slug",
+        "title",
+        "content",
+        "isPublic",
+        "currentVersion",
+        "ownerId",
+        "isDeleted"
+      ]
+    },
+    "WikiRevision": {
+      "title": "Wiki Page Revision",
+      "description": "Immutable historical snapshot of a wiki page for history, diffing, and restore.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "description": "Sequential revision number starting at 1"
+        },
+        "title": {
+          "type": "string",
+          "description": "Page title at this revision",
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "description": "Full Markdown snapshot at this revision",
+          "maxLength": 524288
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility state of the page at this revision"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Tags snapshot at this revision"
+        },
+        "changeSummary": {
+          "type": "string",
+          "description": "Optional edit or restore note",
+          "maxLength": 300
+        },
+        "restoredFromVersion": {
+          "type": "number",
+          "description": "Source version number when created via Restore"
+        },
+        "contentHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest",
+          "maxLength": 64
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "UTF-8 byte length of content"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "maxLength": 128
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Editor email",
+          "maxLength": 320
+        }
+      },
+      "required": [
+        "version",
+        "title",
+        "content",
+        "isPublic",
+        "ownerId"
+      ]
+    },
+    "WikiAttachment": {
+      "title": "Wiki Attachment",
+      "description": "Metadata for uploaded images and binary files stored in personal Google Drive (My Drive/bin) with optional cached chunks.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Attachment ID",
+          "maxLength": 64
+        },
+        "pageSlug": {
+          "type": "string",
+          "description": "Owning wiki page slug",
+          "maxLength": 120
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Sanitized original filename",
+          "maxLength": 255
+        },
+        "storedName": {
+          "type": "string",
+          "description": "Collision-safe stored filename",
+          "maxLength": 300
+        },
+        "contentType": {
+          "type": "string",
+          "description": "MIME type",
+          "maxLength": 150
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "File size in bytes"
+        },
+        "isImage": {
+          "type": "boolean",
+          "description": "Whether the attachment is a safe web raster image"
+        },
+        "storageProvider": {
+          "type": "string",
+          "description": "Storage provider identifier (GoogleDrive or FirestoreChunk)",
+          "maxLength": 40
+        },
+        "externalId": {
+          "type": "string",
+          "description": "Google Drive file ID when stored in Drive",
+          "maxLength": 200
+        },
+        "storageFolder": {
+          "type": "string",
+          "description": "Logical storage folder path (My Drive/bin)",
+          "maxLength": 200
+        },
+        "sha256": {
+          "type": "string",
+          "description": "SHA-256 hex checksum",
+          "maxLength": 64
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of binary cache chunks stored under chunks subcollection"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "maxLength": 128
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "Uploader email",
+          "maxLength": 320
+        }
+      },
+      "required": [
+        "id",
+        "pageSlug",
+        "fileName",
+        "contentType",
+        "sizeBytes",
+        "isImage",
+        "storageProvider",
+        "ownerId"
+      ]
+    },
+    "WikiAttachmentChunk": {
+      "title": "Wiki Attachment Chunk",
+      "description": "Binary data chunk (<= 700 KiB) for serving cached public/private attachments cleanly across Cloud Run restarts.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number",
+          "description": "Zero-based chunk index"
+        },
+        "dataBase64": {
+          "type": "string",
+          "description": "Base64-encoded chunk bytes",
+          "maxLength": 960000
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "index",
+        "dataBase64",
+        "ownerId"
+      ]
+    }
+  },
+  "firestore": {
+    "/wiki_pages/{slug}": {
+      "schema": "WikiPage",
+      "description": "Live wiki page documents"
+    },
+    "/wiki_pages/{slug}/revisions/{revisionId}": {
+      "schema": "WikiRevision",
+      "description": "Immutable per-page revision history snapshots"
+    },
+    "/wiki_attachments/{attachmentId}": {
+      "schema": "WikiAttachment",
+      "description": "Uploaded image and binary file metadata"
+    },
+    "/wiki_attachments/{attachmentId}/chunks/{chunkIndex}": {
+      "schema": "WikiAttachmentChunk",
+      "description": "Binary content chunks for attachment serving and offline export"
+    }
+  }
+}

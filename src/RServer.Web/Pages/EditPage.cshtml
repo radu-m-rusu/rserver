@@ -1,0 +1,115 @@
+@page "/p/{slug?}/edit"
+@model RServer.Web.Pages.EditPageModel
+@{
+    ViewData["Title"] = Model.IsNewPage ? "New Page" : $"Edit: {Model.TitleInput}";
+}
+
+<section class="editor-shell">
+  <div class="page-header">
+    <h1>@(Model.IsNewPage ? "Create Wiki Page" : $"Edit: {Model.TitleInput}")</h1>
+    <div class="page-actions">
+      @if (!Model.IsNewPage)
+      {
+        <a href="/wiki/p/@Model.SlugInput" class="btn btn-ghost">Cancel</a>
+      }
+      else
+      {
+        <a href="/wiki" class="btn btn-ghost">Cancel</a>
+      }
+    </div>
+  </div>
+
+  @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+  {
+    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+  }
+
+  <form method="post" class="editor-form" id="wiki-editor-form">
+    @Html.AntiForgeryToken()
+    <input type="hidden" asp-for="ExpectedVersion" />
+
+    <div class="form-grid">
+      <div class="form-group">
+        <label asp-for="TitleInput">Title</label>
+        <input asp-for="TitleInput" id="title-input" required maxlength="200" placeholder="e.g., Linux Networking Notes" />
+      </div>
+      <div class="form-group">
+        <label asp-for="SlugInput">URL Slug</label>
+        <input asp-for="SlugInput" id="slug-input" maxlength="120" placeholder="auto-generated-from-title" readonly="@(!Model.IsNewPage)" />
+      </div>
+      <div class="form-group">
+        <label asp-for="TagsInput">Tags (comma-separated)</label>
+        <input asp-for="TagsInput" placeholder="linux, notes, setup" />
+      </div>
+      <div class="form-group visibility-group">
+        <label class="public-checkbox-card" for="public-checkbox">
+          <input asp-for="IsPublicInput" id="public-checkbox" type="checkbox" />
+          <div>
+            <strong>Public</strong>
+            <div class="muted small">Checked by default. Uncheck to make this page private (only visible when signed in).</div>
+          </div>
+        </label>
+      </div>
+    </div>
+
+    <div class="upload-bar">
+      <div class="upload-bar-left">
+        <label class="btn btn-secondary btn-sm file-picker-label">
+          📎 Upload Image / Binary File
+          <input type="file" id="editor-file-input" multiple hidden />
+        </label>
+        <button type="button" id="connect-drive-btn" class="gsi-material-button btn-sm" title="Authorize uploads directly to My Drive/bin">
+          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="16" height="16" aria-hidden="true">
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+          </svg>
+          <span id="drive-btn-label">Link My Drive/bin</span>
+        </button>
+        <span id="upload-status" class="muted small">Drag &amp; drop or paste images into the editor (defaults to My Drive/bin when linked)</span>
+      </div>
+    </div>
+
+    <div class="editor-split">
+      <div class="editor-pane">
+        <div class="pane-label">Markdown</div>
+        <textarea asp-for="ContentInput" id="markdown-textarea" rows="20"
+                  placeholder="# Heading&#10;&#10;Write Markdown here. Link other pages with [[Page Title]]."></textarea>
+      </div>
+      <div class="preview-pane">
+        <div class="pane-label">Live Preview</div>
+        <div id="markdown-preview" class="markdown-body">@Html.Raw(Model.InitialPreviewHtml)</div>
+      </div>
+    </div>
+
+    <div class="editor-footer">
+      <input asp-for="ChangeSummaryInput" class="summary-input" maxlength="300" placeholder="Change summary (optional, e.g., Added architecture notes)" />
+      <button type="submit" class="btn btn-primary">Save Page</button>
+    </div>
+  </form>
+
+  @if (Model.Attachments.Count > 0)
+  {
+    <section class="attachments-panel">
+      <h3>Attached Files (@Model.Attachments.Count)</h3>
+      <ul class="attachment-list" id="editor-attachments-list">
+        @foreach (var att in Model.Attachments)
+        {
+          <li data-attachment-id="@att.Id">
+            <div class="attachment-info">
+              <a href="/wiki/files/@att.Id" target="_blank" rel="noopener">@att.FileName</a>
+              <span class="muted">(@WikiPageModelBase.FormatBytes(att.SizeBytes))</span>
+              <code class="small-code">@(att.IsImage ? $"![{att.FileName}](/wiki/files/{att.Id})" : $"[{att.FileName}](/wiki/files/{att.Id})")</code>
+            </div>
+            <button type="button" class="btn btn-danger-ghost btn-sm delete-attachment-btn" data-id="@att.Id">Remove</button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</section>
+
+@section Scripts {
+  <script src="/wiki/js/editor.js" defer></script>
+}

@@ -1,0 +1,29 @@
+# .NET build outputs
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Test results
+TestResults/
+coverage/
+
+# Secrets & local configuration (never commit!)
+appsettings.Development.json
+appsettings.Local.json
+*.secrets.json
+.env
+.env.*
+*service-account*.json
+*credentials*.json
+*client_secret*.json
+firebase-adminsdk*.json

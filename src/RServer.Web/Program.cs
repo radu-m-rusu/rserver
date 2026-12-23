@@ -71,11 +71,18 @@ builder.Services.AddSingleton<ISearchIndexService, InMemorySearchIndexService>()
 builder.Services.AddSingleton<IStaticSiteExporter, StaticSiteZipExporter>();
 
 // Authentication & Authorization (100% Firebase Auth Admin SDK verification)
-builder.Services.AddSingleton<IFirebaseTokenVerifier, FirebaseAuthService>();
+builder.Services.AddSingleton<FirebaseAuthService>();
+builder.Services.AddSingleton<IFirebaseTokenVerifier>(sp => sp.GetRequiredService<FirebaseAuthService>());
+builder.Services.AddSingleton<IFirebaseUserManager>(sp => sp.GetRequiredService<FirebaseAuthService>());
 builder.Services.AddAuthentication(FirebaseAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, FirebaseAuthenticationHandler>(FirebaseAuthenticationHandler.SchemeName, _ => { });
 
 builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("WikiAdmin", policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim("wiki_admin", "true");
+    })
     .AddPolicy("WikiEditor", policy =>
     {
         policy.RequireAuthenticatedUser();

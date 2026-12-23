@@ -567,9 +567,26 @@ mark { background: #fff3a1; color: #1f2328; padding: 0 2px; border-radius: 3px; 
   box-shadow: var(--shadow);
 }
 .login-actions { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1.25rem; align-items: flex-start; }
+.password-login-form { display: flex; flex-direction: column; gap: 0.8rem; margin-top: 1rem; }
+.login-divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.15rem 0; color: var(--muted); font-size: 0.85rem; }
+.login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+.select-input {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+.select-sm { padding: 0.25rem 0.45rem; font-size: 0.82rem; }
+.input-sm { padding: 0.28rem 0.5rem; font-size: 0.82rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); width: 130px; }
+.inline-form { display: inline-flex; align-items: center; gap: 0.4rem; }
 
 .alert { padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.9rem; }
 .alert-error { background: var(--diff-del-bg); border: 1px solid var(--danger); color: var(--danger); }
+.alert-success { background: var(--pub-bg); border: 1px solid var(--pub-fg); color: var(--pub-fg); }
+.alert-info { background: var(--bg-subtle); border: 1px solid var(--accent); color: var(--text); }
 
 .empty-hero {
   text-align: center;

@@ -20,7 +20,7 @@ public sealed class SearchModel : WikiPageModelBase
 
         if (!string.IsNullOrWhiteSpace(Query))
         {
-            Results = await SearchIndex.SearchAsync(Query, includePrivate: IsEditor, limit: 50, ct);
+            Results = await SearchIndex.SearchAsync(Query, includePrivate: CanViewPrivate, limit: 50, ct);
         }
     }
 }

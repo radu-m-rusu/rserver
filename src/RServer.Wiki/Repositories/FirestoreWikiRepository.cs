@@ -13,6 +13,7 @@ public sealed class FirestoreWikiRepository : IWikiRepository
     private const string RevisionsSubcollection = "revisions";
     private const string AttachmentsCollection = "wiki_attachments";
     private const string ChunksSubcollection = "chunks";
+    private const string UsersCollection = "wiki_users";
     private const int ChunkSizeBytes = 650 * 1024; // ~650 KiB binary -> ~870 KB base64 (< 1 MiB Firestore limit)
 
     private readonly FirestoreDb _db;
@@ -311,6 +312,67 @@ public sealed class FirestoreWikiRepository : IWikiRepository
         await docRef.DeleteAsync(cancellationToken: ct);
         return true;
     }
+
+    public async Task<WikiUser?> GetUserByUidAsync(string uid, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(uid)) return null;
+        var snap = await _db.Collection(UsersCollection).Document(uid).GetSnapshotAsync(ct);
+        return snap.Exists ? MapUser(snap) : null;
+    }
+
+    public async Task<WikiUser?> GetUserByEmailAsync(string email, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return null;
+        var snap = await _db.Collection(UsersCollection)
+            .WhereEqualTo("email", email.Trim().ToLowerInvariant())
+            .Limit(1)
+            .GetSnapshotAsync(ct);
+        return snap.Documents.Count > 0 ? MapUser(snap.Documents[0]) : null;
+    }
+
+    public async Task<IReadOnlyList<WikiUser>> ListUsersAsync(CancellationToken ct = default)
+    {
+        var snap = await _db.Collection(UsersCollection).GetSnapshotAsync(ct);
+        return snap.Documents
+            .Select(MapUser)
+            .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task UpsertUserAsync(WikiUser user, CancellationToken ct = default)
+    {
+        var docRef = _db.Collection(UsersCollection).Document(user.Uid);
+        await docRef.SetAsync(new Dictionary<string, object>
+        {
+            ["uid"] = user.Uid,
+            ["username"] = user.Username.Trim().ToLowerInvariant(),
+            ["email"] = user.Email.Trim().ToLowerInvariant(),
+            ["displayName"] = user.DisplayName.Trim(),
+            ["role"] = WikiRoles.Normalize(user.Role),
+            ["createdAt"] = Timestamp.FromDateTimeOffset(user.CreatedAt == default ? DateTimeOffset.UtcNow : user.CreatedAt),
+            ["createdBy"] = user.CreatedBy
+        }, cancellationToken: ct);
+    }
+
+    public async Task<bool> DeleteUserAsync(string uid, CancellationToken ct = default)
+    {
+        var docRef = _db.Collection(UsersCollection).Document(uid);
+        var snap = await docRef.GetSnapshotAsync(ct);
+        if (!snap.Exists) return false;
+        await docRef.DeleteAsync(cancellationToken: ct);
+        return true;
+    }
+
+    private static WikiUser MapUser(DocumentSnapshot d) => new()
+    {
+        Uid = d.TryGetValue("uid", out string uid) ? uid : d.Id,
+        Username = d.TryGetValue("username", out string un) ? un : string.Empty,
+        Email = d.TryGetValue("email", out string em) ? em : string.Empty,
+        DisplayName = d.TryGetValue("displayName", out string dn) ? dn : string.Empty,
+        Role = d.TryGetValue("role", out string role) ? WikiRoles.Normalize(role) : WikiRoles.Viewer,
+        CreatedAt = d.TryGetValue("createdAt", out Timestamp ca) ? ca.ToDateTimeOffset() : DateTimeOffset.UtcNow,
+        CreatedBy = d.TryGetValue("createdBy", out string cb) ? cb : string.Empty
+    };
 
     private static Dictionary<string, object> ToPageDictionary(WikiPage p) => new()
     {

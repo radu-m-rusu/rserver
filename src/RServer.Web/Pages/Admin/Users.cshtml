@@ -1,0 +1,120 @@
+@page "/admin/users"
+@model RServer.Web.Pages.Admin.UsersModel
+@{
+    ViewData["Title"] = "Manage Users";
+}
+
+<article class="wiki-article">
+  <div class="page-header">
+    <div>
+      <h1>Users &amp; Access</h1>
+      <p class="muted">Add simple username/password accounts (no complexity rules; 6+ characters) or manage roles. Short usernames automatically map to <code>&lt;username&gt;@@@Model.UsernameEmailDomain</code>.</p>
+    </div>
+    <div class="page-actions">
+      <a href="/wiki" class="btn btn-ghost">← Back to Wiki</a>
+    </div>
+  </div>
+
+  @if (!string.IsNullOrEmpty(Model.StatusMessage))
+  {
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+  }
+  @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+  {
+    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+  }
+
+  @if (!Model.HasDefaultAdminUser)
+  {
+    <div class="alert alert-info">
+      <strong>Tip:</strong> The default admin username <code>@Model.DefaultAdminUsername</code> has not been initialized yet. Use the form below with username <code>@Model.DefaultAdminUsername</code> and role <code>admin</code> to set its password.
+    </div>
+  }
+
+  <section class="owner-toolbar-card">
+    <h2 style="margin-top:0; font-size:1.1rem;">Add or Update User</h2>
+    <form method="post" asp-page-handler="Create" class="user-create-form">
+      @Html.AntiForgeryToken()
+      <div class="form-grid">
+        <div class="form-group">
+          <label asp-for="NewUsername">Username (or email)</label>
+          <input asp-for="NewUsername" required placeholder="e.g., radu or alice" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label asp-for="NewPassword">Password (6+ chars, no complexity rules)</label>
+          <input asp-for="NewPassword" type="password" required minlength="6" placeholder="Any 6+ character password" autocomplete="new-password" />
+        </div>
+        <div class="form-group">
+          <label asp-for="NewDisplayName">Display Name (optional)</label>
+          <input asp-for="NewDisplayName" placeholder="e.g., Radu" />
+        </div>
+        <div class="form-group">
+          <label asp-for="NewRole">Role</label>
+          <select asp-for="NewRole" class="select-input">
+            <option value="admin">Admin (edit + manage users + ZIP export)</option>
+            <option value="editor">Editor (create/edit/delete pages + private pages)</option>
+            <option value="viewer">Viewer (read public &amp; private pages)</option>
+          </select>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary">Save User</button>
+    </form>
+  </section>
+
+  <section style="margin-top: 1.5rem;">
+    <h2>Registered Users (@Model.Users.Count)</h2>
+    @if (Model.Users.Count == 0)
+    {
+      <p class="muted">No additional username/password users added yet. Bootstrap admin accounts remain active.</p>
+    }
+    else
+    {
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Login Email</th>
+            <th>Role</th>
+            <th>Reset Password</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @foreach (var u in Model.Users)
+          {
+            <tr>
+              <td><strong>@u.Username</strong></td>
+              <td class="muted">@u.Email</td>
+              <td>
+                <form method="post" asp-page-handler="UpdateRole" class="inline-form">
+                  @Html.AntiForgeryToken()
+                  <input type="hidden" name="uid" value="@u.Uid" />
+                  <select name="role" class="select-input select-sm" onchange="this.form.submit()">
+                    <option value="admin" selected="@(u.Role == "admin")">admin</option>
+                    <option value="editor" selected="@(u.Role == "editor")">editor</option>
+                    <option value="viewer" selected="@(u.Role == "viewer")">viewer</option>
+                  </select>
+                </form>
+              </td>
+              <td>
+                <form method="post" asp-page-handler="ResetPassword" class="inline-form">
+                  @Html.AntiForgeryToken()
+                  <input type="hidden" name="uid" value="@u.Uid" />
+                  <input type="password" name="newPassword" minlength="6" required placeholder="New password" class="input-sm" autocomplete="new-password" />
+                  <button type="submit" class="btn btn-secondary btn-sm">Update</button>
+                </form>
+              </td>
+              <td>
+                <form method="post" asp-page-handler="Delete" onsubmit="return confirm('Delete user @u.Username?');">
+                  @Html.AntiForgeryToken()
+                  <input type="hidden" name="uid" value="@u.Uid" />
+                  <button type="submit" class="btn btn-danger-ghost btn-sm">Remove</button>
+                </form>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </section>
+</article>

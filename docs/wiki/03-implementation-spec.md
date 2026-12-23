@@ -95,7 +95,8 @@ rserver/
 | Package | Purpose |
 | :--- | :--- |
 | **Target Framework:** `net10.0` | .NET 10 LTS (supported through Nov 14, 2028) |
-| `Google.Cloud.Firestore` | Native Cloud Firestore SDK (transactions, subcollections, queries) |
+| `Google.Cloud.Firestore` | Native Cloud Firestore SDK (transactions, subcollections, queries) for Cloud Run mode |
+| `Microsoft.Data.Sqlite` | Lightweight single-file SQLite backend (`SqliteWikiRepository`) for Windows `.NET 10` offline mode |
 | `Google.Apis.Drive.v3` | Google Drive v3 API for uploading/streaming files in `My Drive/bin` |
 | `Google.Apis.Auth` | OAuth 2.0 refresh token management for personal Google Drive |
 | `Google.Cloud.Storage.V1` | Optional GCS Bucket storage provider |
@@ -130,26 +131,35 @@ In `Program.cs`, the app listens on `PORT` (default `8080` on Cloud Run), config
 | `POST` | `/wiki/api/files/upload` | Owner + CSRF | Uploads image or binary file to `My Drive/bin` (default) or GCS |
 | `GET` | `/wiki/files/{id}` | Public if owning page `isPublic`, else Owner | Streams image inline or binary as attachment with `ETag` + `nosniff` |
 | `DELETE` | `/wiki/files/{id}` | Owner + CSRF | Deletes attachment from Drive/GCS and removes Firestore metadata doc |
-| `GET` | `/wiki/login` | Public | Renders Google Sign-In button via Firebase Auth |
-| `POST` | `/wiki/auth/session` | Firebase ID Token | Verifies ID token + owner email allowlist → issues `HttpOnly` auth cookie |
-| `POST` | `/wiki/auth/logout` | Owner + CSRF | Clears auth cookie |
-| `GET` | `/wiki/admin/storage` | Owner | Shows Drive connection status (`My Drive/bin`), test upload, provider config |
-| `POST` | `/wiki/admin/export-zip` | Owner + CSRF | Streams a self-contained offline static copy of the wiki (HTML, CSS, offline search, images, attachments, raw Markdown) as a `.zip` download |
+| `GET` | `/wiki/login` | Public | Renders simple Username/Password sign-in form (no complexity rules) + Google Sign-In via Firebase Auth |
+| `POST` | `/wiki/auth/session` | Firebase ID Token | Verifies ID token + role (`admin`/`editor`/`viewer`) → issues 14-day `HttpOnly` Firebase Session Cookie (silently auto-renewed) |
+| `GET` | `/wiki/auth/status` | Public | Returns current session authentication & role status for silent cookie keepalive |
+| `POST` | `/wiki/auth/logout` | Signed-in | Clears auth cookie and signs out Firebase client persistence |
+| `GET/POST` | `/wiki/admin/users` | Admin + CSRF | Add simple username/password accounts, assign roles (`admin`/`editor`/`viewer`), reset passwords, or delete users via Firebase Admin SDK |
+| `GET` | `/wiki/admin/sync` | Admin (Cloud) / Local Admin (Offline) | In **Offline SQLite mode**: import cloud ZIP snapshot & export offline changes ZIP. In **Cloud mode**: upload offline ZIP, inspect 3-way diffs, and apply changes |
+| `POST` | `/wiki/admin/sync/import-zip` | Local Admin + CSRF (Offline) | Restores a downloaded `rserver-wiki-export-*.zip` (pages, revisions, images/binaries) into local SQLite |
+| `POST` | `/wiki/admin/sync/export-changes` | Local Admin + CSRF (Offline) | Streams a compact `rserver-wiki-sync-*.zip` (`sync-bundle.json` + changed files) ready to upload to the live web wiki |
+| `POST` | `/wiki/admin/sync/preview` | Admin + CSRF (Cloud) | Parses uploaded offline ZIP and runs a non-destructive 3-way comparison vs Firestore with inline `DiffPlex` conflict diffs |
+| `POST` | `/wiki/admin/sync/apply` | Admin + CSRF (Cloud) | Applies approved page creations, updates, conflict resolutions (as new revisions), deletions, and attachment uploads atomically |
+| `POST` | `/wiki/admin/export-zip` | Editor/Admin + CSRF | Streams a self-contained offline static copy of the wiki (HTML, CSS, offline search, images, attachments, raw Markdown, `manifest.json` v2, and `revisions/*.json`) as a `.zip` download |
 | `GET` | `/wiki/healthz` | Public | Lightweight `200 OK` liveness check for Cloud Run |
 
 ---
 
 ## 4. Core Service Specifications
 
-### 4.1 Authentication & Owner Authorization
+### 4.1 Authentication, Persistent Cookies & Multi-User Management
 
-- **Sign-In Flow:**
-  1. Owner clicks **Sign In** (`/wiki/login`) and authenticates with Google via Firebase Auth JS SDK.
-  2. Browser posts the short-lived Firebase ID token to `POST /wiki/auth/session`.
-  3. ASP.NET Core validates the token using `FirebaseAdmin.Auth.FirebaseAuth.VerifyIdTokenAsync(idToken)`.
-  4. Checks that `email_verified == true` and `email` is in `WikiAuth:AllowedEditorEmails` (case-insensitive).
-  5. Issues a standard ASP.NET Core Cookie Authentication session (`HttpOnly`, `Secure`, `SameSite=Lax`, sliding expiration 7 days).
-- **Authorization Policy:** `[Authorize(Policy = "WikiEditor")]` protects all mutating routes, admin storage config, and private content access.
+- **Two Sign-In Methods (Backed by Firebase Authentication — Zero Passwords in Git or Firestore):**
+  1. **Simple Username & Password (`/wiki/login`):** Accepts simple usernames with **no complexity requirements** (short usernames like `radu` or `alice` automatically map to `<username>@rserver.wiki`; full emails are used as-is). Passwords have **no uppercase/symbol complexity requirements** (only Firebase Authentication's 6-character minimum). Authenticates via Firebase Auth `signInWithEmailAndPassword` with `browserLocalPersistence`.
+  2. **Google Sign-In (`/wiki/login`):** Uses Firebase Auth `signInWithPopup(auth, new GoogleAuthProvider())` (also requests `drive.file` scope for personal `My Drive/bin` uploads).
+- **Effectively Non-Expiring Cookie Caching (Sliding Renewal):**
+  - `POST /wiki/auth/session` verifies the Firebase ID token via `FirebaseAdmin` SDK and issues an official **`HttpOnly; Secure; SameSite=Lax` Firebase Session Cookie** set to Firebase's maximum **14-day** lifetime (`__rserver_fb_session`).
+  - `wwwroot/js/auth-keepalive.js` runs silently on every page load using Firebase's persistent `browserLocalPersistence` refresh token and automatically renews the 14-day server cookie every 24 hours (or restores it immediately if expired) — so users **never have to re-enter their password** until they explicitly click **Sign out**.
+- **Roles & Multi-User Management (`/wiki/admin/users`):**
+  - Roles stored in `wiki_users/{uid}`: **`admin`** (full wiki edit + manage users + ZIP export), **`editor`** (create/edit/delete pages + view private pages + upload files), **`viewer`** (sign in to view private pages & private search results).
+  - Default bootstrap admin accounts: the owner's Google email (`radumrusu@gmail.com`) and the default admin username alias `radu` (`radu@rserver.wiki`). Passwords are set securely in **Firebase Authentication** (via `/wiki/admin/users` or Firebase Console) and are never stored in source control or docs.
+- **Authorization Policies:** `[Authorize(Policy = "WikiAdmin")]` protects `/wiki/admin/users`; `[Authorize(Policy = "WikiEditor")]` protects page editing, revision restores, file uploads, and ZIP exports; `CanViewPrivatePages()` grants private page/search/attachment read access to `admin`, `editor`, and `viewer` accounts.
 
 ### 4.2 Markdown Rendering & `[[WikiLinks]]` (`MarkdigMarkdownService`)
 

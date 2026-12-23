@@ -159,6 +159,17 @@ mark { background: #fff3a1; color: #1f2328; padding: 0 2px; border-radius: 3px; 
   white-space: nowrap;
 }
 
+.version-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 .layout {
   display: grid;
   grid-template-columns: 260px 1fr;

@@ -75,7 +75,7 @@ Running `dotnet build RServer.sln` once while connected to the internet caches a
 
 ### 2.3 Download Your Latest Cloud Wiki Snapshot (Optional)
 
-1. Open `https://rserver.cloud.run/wiki` and sign in as an admin (`radurusu@yahoo.com`, `radurusu@yhotmail.com`, or Google).
+1. Open `https://rserver.cloud.run/wiki` and sign in as an admin (`radurusu@yahoo.com`, `radurusu@hotmail.com`, or Google).
 2. On the homepage, click **Download Website as ZIP** to save `rserver-wiki-export-YYYYMMDD-HHmmssZ.zip` to your Windows `Downloads` folder.
 
 ### 2.4 Start the Offline Wiki Locally on Windows

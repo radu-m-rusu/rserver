@@ -342,12 +342,17 @@ public sealed class WikiWebIntegrationTests : IClassFixture<WikiTestWebAppFactor
         Assert.Equal(HttpStatusCode.Forbidden, (await editorClient.GetAsync("/wiki/admin/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await editorClient.GetAsync("/wiki/admin/sync")).StatusCode);
 
-        // Verify login page includes Forgot password? button for email sign-in
+        // Verify login page includes Forgot password? button and top-right version badge matches project version
         var loginHtml = await anonClient.GetStringAsync("/wiki/login");
         Assert.Contains("id=\"forgot-password-btn\"", loginHtml);
         Assert.Contains("Forgot password?", loginHtml);
+        Assert.Contains($"id=\"app-version\" class=\"version-pill\" title=\"rserver Wiki v{AppVersionInfo.Current}\">{AppVersionInfo.Current}</span>", loginHtml);
+        Assert.Matches(new Regex(@"^\d+\.\d+\.\d+$"), AppVersionInfo.Current);
 
-        // Verify username alias resolution and bootstrap admins (including radurusu@yahoo.com & radurusu@yhotmail.com)
+        var healthJson = await anonClient.GetStringAsync("/wiki/healthz");
+        Assert.Contains($"\"version\":\"{AppVersionInfo.Current}\"", healthJson);
+
+        // Verify username alias resolution and bootstrap admins (including radurusu@yahoo.com & radurusu@hotmail.com)
         var opts = new WikiOptions { DefaultAdminUsername = "radu", UsernameEmailDomain = "rserver.wiki" };
         Assert.Equal("radu@rserver.wiki", opts.ResolveLoginEmail("radu"));
         Assert.Equal("alice@rserver.wiki", opts.ResolveLoginEmail("Alice"));
@@ -355,7 +360,7 @@ public sealed class WikiWebIntegrationTests : IClassFixture<WikiTestWebAppFactor
         Assert.True(opts.IsBootstrapAdminEmail("radu@rserver.wiki"));
         Assert.True(opts.IsBootstrapAdminEmail("radumrusu@gmail.com"));
         Assert.True(opts.IsBootstrapAdminEmail("radurusu@yahoo.com"));
-        Assert.True(opts.IsBootstrapAdminEmail("radurusu@yhotmail.com"));
+        Assert.True(opts.IsBootstrapAdminEmail("radurusu@hotmail.com"));
         Assert.False(opts.IsBootstrapAdminEmail("stranger@example.com"));
     }
 }
@@ -367,7 +372,7 @@ public sealed class AdminAuthAndOfflineSyncTests
 
     [Theory]
     [InlineData("radurusu@yahoo.com")]
-    [InlineData("radurusu@yhotmail.com")]
+    [InlineData("radurusu@hotmail.com")]
     public async Task FirebaseAuthService_AuthorizesBuiltInAdminEmailWithUnverifiedPasswordProvider(string adminEmail)
     {
         var repo = new InMemoryWikiRepository(_markdown);

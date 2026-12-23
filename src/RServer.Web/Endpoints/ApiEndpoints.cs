@@ -18,7 +18,7 @@ public static class ApiEndpoints
     public static void MapWikiApiEndpoints(this WebApplication app)
     {
         // Health check
-        app.MapGet("/healthz", () => Results.Ok(new { status = "ok", service = "rserver-wiki" }));
+        app.MapGet("/healthz", () => Results.Ok(new { status = "ok", service = "rserver-wiki", version = AppVersionInfo.Current }));
 
         // Firebase Session exchange (14-day max Firebase Session Cookie + silent client renewal so users never re-enter passwords)
         app.MapPost("/auth/session", async (

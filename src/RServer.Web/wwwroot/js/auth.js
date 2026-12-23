@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   setPersistence,
   browserLocalPersistence
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
@@ -12,12 +13,20 @@ const root = document.getElementById('login-root');
 const googleBtn = document.getElementById('google-signin-btn');
 const passwordForm = document.getElementById('password-login-form');
 const passwordBtn = document.getElementById('password-signin-btn');
+const forgotBtn = document.getElementById('forgot-password-btn');
 const usernameInput = document.getElementById('login-username');
 const passwordInput = document.getElementById('login-password');
 const errBox = document.getElementById('login-error');
+const successBox = document.getElementById('login-success');
 const fallbackLink = document.getElementById('open-browser-fallback');
 
+function clearAlerts() {
+  if (errBox) errBox.hidden = true;
+  if (successBox) successBox.hidden = true;
+}
+
 function showError(msg, showFallback = false) {
+  if (successBox) successBox.hidden = true;
   if (errBox) {
     errBox.textContent = msg;
     errBox.hidden = false;
@@ -25,6 +34,14 @@ function showError(msg, showFallback = false) {
   if (fallbackLink && showFallback) {
     fallbackLink.href = window.location.href;
     fallbackLink.hidden = false;
+  }
+}
+
+function showSuccess(msg) {
+  if (errBox) errBox.hidden = true;
+  if (successBox) {
+    successBox.textContent = msg;
+    successBox.hidden = false;
   }
 }
 
@@ -74,15 +91,15 @@ if (root) {
     return true;
   }
 
-  // 1. Simple Username / Password Sign-In (Firebase Auth Email/Password + browserLocalPersistence)
+  // 1. Simple Username / Email & Password Sign-In
   passwordForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (errBox) errBox.hidden = true;
+    clearAlerts();
 
     const rawUser = (usernameInput?.value || '').trim().toLowerCase();
     const pwd = passwordInput?.value || '';
     if (!rawUser || !pwd) {
-      showError('Please enter both username and password.');
+      showError('Please enter both email/username and password.');
       return;
     }
 
@@ -97,9 +114,9 @@ if (root) {
     } catch (err) {
       const code = err?.code || '';
       if (code === 'auth/operation-not-allowed') {
-        showError('Email/Password sign-in is not yet enabled in Firebase Authentication for this project. Enable it once in Firebase Console → Authentication → Sign-in method.');
+        showError('Email/Password sign-in is not yet enabled for this wiki.');
       } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-        showError('Invalid username or password.');
+        showError('Invalid email/username or password.');
       } else {
         showError(err?.message || 'Sign-in failed.');
       }
@@ -107,9 +124,59 @@ if (root) {
     }
   });
 
+  // 1b. Forgot Password — sends a password reset link email via Firebase Authentication
+  forgotBtn?.addEventListener('click', async () => {
+    clearAlerts();
+
+    const rawEmail = (usernameInput?.value || '').trim().toLowerCase();
+    if (!rawEmail) {
+      showError('Enter your email address (for example, radurusu@yahoo.com) above, then click "Forgot password?" to receive a reset link.');
+      usernameInput?.focus();
+      return;
+    }
+
+    if (!rawEmail.includes('@') || rawEmail.endsWith(`@${usernameDomain}`)) {
+      showError(`Password reset emails require a real email address (not a short @${usernameDomain} username). Short usernames can be reset by an admin in Users.`);
+      usernameInput?.focus();
+      return;
+    }
+
+    const originalText = forgotBtn.textContent;
+    forgotBtn.disabled = true;
+    forgotBtn.textContent = 'Sending reset link...';
+
+    try {
+      const continueUrl = `${window.location.origin}/wiki/login`;
+      try {
+        await sendPasswordResetEmail(auth, rawEmail, { url: continueUrl, handleCodeInApp: false });
+      } catch (innerErr) {
+        const innerCode = innerErr?.code || '';
+        if (innerCode === 'auth/unauthorized-continue-uri' || innerCode === 'auth/invalid-continue-uri') {
+          await sendPasswordResetEmail(auth, rawEmail);
+        } else {
+          throw innerErr;
+        }
+      }
+
+      showSuccess(`Password reset link sent to ${rawEmail}. Check your inbox (and spam folder) and follow the link to set a new password.`);
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/invalid-email') {
+        showError('Please enter a valid email address.');
+      } else if (code === 'auth/too-many-requests') {
+        showError('Too many reset requests. Please wait a few minutes and try again.');
+      } else {
+        showError(err?.message || 'Could not send password reset email.');
+      }
+    } finally {
+      forgotBtn.disabled = false;
+      forgotBtn.textContent = originalText;
+    }
+  });
+
   // 2. Google Sign-In
   googleBtn?.addEventListener('click', async () => {
-    if (errBox) errBox.hidden = true;
+    clearAlerts();
     googleBtn.disabled = true;
     try {
       await setPersistence(auth, browserLocalPersistence);

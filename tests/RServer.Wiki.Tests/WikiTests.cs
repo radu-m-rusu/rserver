@@ -342,7 +342,12 @@ public sealed class WikiWebIntegrationTests : IClassFixture<WikiTestWebAppFactor
         Assert.Equal(HttpStatusCode.Forbidden, (await editorClient.GetAsync("/wiki/admin/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await editorClient.GetAsync("/wiki/admin/sync")).StatusCode);
 
-        // Verify username alias resolution and bootstrap admins (including radurusu@yahoo.com)
+        // Verify login page includes Forgot password? button for email sign-in
+        var loginHtml = await anonClient.GetStringAsync("/wiki/login");
+        Assert.Contains("id=\"forgot-password-btn\"", loginHtml);
+        Assert.Contains("Forgot password?", loginHtml);
+
+        // Verify username alias resolution and bootstrap admins (including radurusu@yahoo.com & radurusu@yhotmail.com)
         var opts = new WikiOptions { DefaultAdminUsername = "radu", UsernameEmailDomain = "rserver.wiki" };
         Assert.Equal("radu@rserver.wiki", opts.ResolveLoginEmail("radu"));
         Assert.Equal("alice@rserver.wiki", opts.ResolveLoginEmail("Alice"));
@@ -350,6 +355,7 @@ public sealed class WikiWebIntegrationTests : IClassFixture<WikiTestWebAppFactor
         Assert.True(opts.IsBootstrapAdminEmail("radu@rserver.wiki"));
         Assert.True(opts.IsBootstrapAdminEmail("radumrusu@gmail.com"));
         Assert.True(opts.IsBootstrapAdminEmail("radurusu@yahoo.com"));
+        Assert.True(opts.IsBootstrapAdminEmail("radurusu@yhotmail.com"));
         Assert.False(opts.IsBootstrapAdminEmail("stranger@example.com"));
     }
 }
@@ -359,30 +365,32 @@ public sealed class AdminAuthAndOfflineSyncTests
     private readonly MarkdigMarkdownService _markdown = new();
     private readonly DiffPlexDiffService _diff = new();
 
-    [Fact]
-    public async Task FirebaseAuthService_AuthorizesBuiltInAdminRadurusuYahooWithUnverifiedPasswordProvider()
+    [Theory]
+    [InlineData("radurusu@yahoo.com")]
+    [InlineData("radurusu@yhotmail.com")]
+    public async Task FirebaseAuthService_AuthorizesBuiltInAdminEmailWithUnverifiedPasswordProvider(string adminEmail)
     {
         var repo = new InMemoryWikiRepository(_markdown);
         var opts = Microsoft.Extensions.Options.Options.Create(new WikiOptions());
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<FirebaseAuthService>.Instance;
         var authService = new FirebaseAuthService(opts, repo, logger);
 
-        // 1. Firebase Console Email/Password account for radurusu@yahoo.com (email_verified = false) -> Authorized Admin
+        // 1. Firebase Console Email/Password account (email_verified = false) -> Authorized Admin
         var passwordClaims = new Dictionary<string, object>
         {
-            ["email"] = "radurusu@yahoo.com",
+            ["email"] = adminEmail,
             ["email_verified"] = false,
             ["firebase"] = new Dictionary<string, object> { ["sign_in_provider"] = "password" }
         };
-        var yahooAdmin = await authService.EvaluateTokenClaimsAsync("uid-yahoo", passwordClaims);
-        Assert.True(yahooAdmin.IsAllowedUser);
-        Assert.True(yahooAdmin.IsAdmin);
-        Assert.Equal(WikiRoles.Admin, yahooAdmin.Role);
+        var adminUser = await authService.EvaluateTokenClaimsAsync("uid-admin", passwordClaims);
+        Assert.True(adminUser.IsAllowedUser);
+        Assert.True(adminUser.IsAdmin);
+        Assert.Equal(WikiRoles.Admin, adminUser.Role);
 
         // 2. Unverified Google OAuth token is still rejected
         var unverifiedGoogleClaims = new Dictionary<string, object>
         {
-            ["email"] = "radurusu@yahoo.com",
+            ["email"] = adminEmail,
             ["email_verified"] = false,
             ["firebase"] = new Dictionary<string, object> { ["sign_in_provider"] = "google.com" }
         };

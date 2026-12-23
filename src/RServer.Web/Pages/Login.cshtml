@@ -16,18 +16,22 @@
   <p class="muted">Sign in with your username and password or Google account. Your session stays cached automatically until you sign out.</p>
 
   <div id="login-error" class="alert alert-error" role="alert" hidden></div>
+  <div id="login-success" class="alert alert-success" role="status" hidden></div>
 
   <form id="password-login-form" class="password-login-form" novalidate>
     <div class="form-group">
       <label for="login-username">Username or Email</label>
-      <input id="login-username" name="username" type="text" required autocomplete="username" placeholder="e.g., @Model.FirebaseConfig.DefaultAdminUsername" />
+      <input id="login-username" name="username" type="text" required autocomplete="username" placeholder="e.g., radurusu@yahoo.com or @Model.FirebaseConfig.DefaultAdminUsername" />
     </div>
     <div class="form-group">
-      <label for="login-password">Password</label>
+      <div class="label-row">
+        <label for="login-password">Password</label>
+        <button id="forgot-password-btn" type="button" class="btn-link">Forgot password?</button>
+      </div>
       <input id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="Enter your password" />
     </div>
     <button id="password-signin-btn" type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">
-      Sign in with Username &amp; Password
+      Sign in with Email / Username &amp; Password
     </button>
   </form>
 

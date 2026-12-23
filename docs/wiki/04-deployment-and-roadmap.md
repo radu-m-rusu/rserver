@@ -1,0 +1,168 @@
+# rserver Wiki — Deployment Guide & Phased Implementation Roadmap
+
+This document covers the **Google Cloud Run** container build, GCP service setup, **`rserver.cloud.run`** custom URL mapping, personal Google Drive OAuth configuration, and the **PR-by-PR implementation roadmap**.
+
+---
+
+## 1. Container Build (`Dockerfile`)
+
+Multi-stage `.NET 10 LTS` build targeting Linux containers for Cloud Run (non-root user, respects `$PORT`):
+
+```dockerfile
+# Stage 1: Build & Publish
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+COPY RServer.sln ./
+COPY src/RServer.Wiki/RServer.Wiki.csproj src/RServer.Wiki/
+COPY src/RServer.Web/RServer.Web.csproj src/RServer.Web/
+RUN dotnet restore src/RServer.Web/RServer.Web.csproj
+
+COPY src/ src/
+RUN dotnet publish src/RServer.Web/RServer.Web.csproj \
+    -c Release \
+    -o /app/publish \
+    --no-restore
+
+# Stage 2: Runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+
+# Cloud Run injects PORT (default 8080)
+ENV ASPNETCORE_HTTP_PORTS=8080
+ENV ASPNETCORE_ENVIRONMENT=Production
+
+COPY --from=build /app/publish ./
+USER app
+EXPOSE 8080
+
+ENTRYPOINT ["dotnet", "RServer.Web.dll"]
+```
+
+---
+
+## 2. Google Cloud Setup & Deployment Steps
+
+> **Prerequisite:** Because `rserver.cloud.run` custom URL mapping (and optional GCS bucket) require a user-managed GCP project with billing linked, we will deploy to your billing-linked GCP project while configuring every service to stay within **$0/month Always Free** quotas.
+
+### 2.1 Enable Required GCP APIs
+
+```bash
+gcloud services enable \
+  run.googleapis.com \
+  cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com \
+  firestore.googleapis.com \
+  drive.googleapis.com \
+  secretmanager.googleapis.com \
+  firebase.googleapis.com
+# Optional (only if enabling GCS fallback bucket):
+# gcloud services enable storage.googleapis.com
+```
+
+### 2.2 Provision Cloud Firestore (Free Tier)
+
+```bash
+gcloud firestore databases create \
+  --database="(default)" \
+  --location=us-central1 \
+  --type=firestore-native
+```
+
+Deploy `firestore.rules` (server-side only) and `firestore.indexes.json` via Firebase CLI or `gcloud firestore indexes composite create`.
+
+### 2.3 Configure Firebase Authentication
+
+1. Enable **Firebase Authentication** in the GCP/Firebase project.
+2. Enable the **Google** sign-in provider.
+3. Add `rserver.cloud.run` (and `localhost` for local development) to **Authorized Domains** in Firebase Auth settings.
+4. Set `WikiAuth__AllowedEditorEmails=<your-google-email>` as an environment variable on Cloud Run.
+
+### 2.4 Configure Personal Google Drive OAuth (`My Drive/bin`)
+
+1. In Google Cloud Console → **Google Auth Platform (OAuth Consent Screen)**:
+   - User Type: **External**
+   - Scopes: `https://www.googleapis.com/auth/drive.file` (non-sensitive scope)
+   - Publish the app to **Production** (prevents Google's 7-day Testing-mode refresh token expiration).
+2. Create an **OAuth 2.0 Client ID** (Web application):
+   - Authorized redirect URI: `https://rserver.cloud.run/wiki/admin/storage/drive/callback` (plus `https://localhost:5001/wiki/admin/storage/drive/callback` for local dev).
+3. Store `GoogleDrive:ClientId` and `GoogleDrive:ClientSecret` in **Google Secret Manager** and mount them into Cloud Run.
+4. After first deployment, sign into `https://rserver.cloud.run/wiki/admin/storage`, click **Connect Personal Google Drive**, authorize access, and select/create **`My Drive/bin`**.
+
+### 2.5 Deploy to Cloud Run & Map `rserver.cloud.run`
+
+```bash
+# 1. Build and deploy from source (scales to zero, us-central1 Always Free Tier 1 region)
+gcloud run deploy rserver \
+  --source . \
+  --region us-central1 \
+  --allow-unauthenticated \
+  --min-instances 0 \
+  --max-instances 2 \
+  --memory 512Mi \
+  --cpu 1 \
+  --use-http2 \
+  --set-env-vars "Storage__Provider=GoogleDrive,Storage__DriveDefaultFolder=bin,WikiAuth__AllowedEditorEmails=<owner-email>" \
+  --set-secrets "GoogleDrive__ClientId=drive-oauth-client-id:latest,GoogleDrive__ClientSecret=drive-oauth-client-secret:latest"
+
+# 2. Map the custom Cloud Run URL (Preview feature; globally unique subdomain)
+gcloud beta run domain-mappings create \
+  --service rserver \
+  --region us-central1 \
+  --domain rserver.cloud.run
+```
+
+> **Note on `--use-http2`:** Enabling HTTP/2 on Cloud Run lifts the HTTP/1.1 32 MiB request body cap so larger binary file uploads can stream smoothly to `My Drive/bin` (still bounded by our configurable `Storage:MaxUploadBytes` guardrail).
+
+### 2.6 Optional GCS Bucket Setup (If Enabled Later)
+
+```bash
+# Must be Standard class in us-central1 / us-east1 / us-west1 for Always Free 5 GB quota
+gcloud storage buckets create gs://rserver-wiki-bin-<project-id> \
+  --location=us-central1 \
+  --default-storage-class=STANDARD \
+  --uniform-bucket-level-access \
+  --public-access-prevention
+```
+
+### 2.7 Billing Guardrails
+
+- Configure a GCP **Billing Budget Alert** at **USD 1.00** (50% / 100%) and **USD 5.00** per month.
+- Monitor Cloud Run request count, Firestore daily read/write/delete metrics, and Drive API daily calls in Cloud Monitoring.
+
+---
+
+## 3. Phased Implementation Roadmap (PR-by-PR)
+
+Every implementation milestone will be opened as a focused **Pull Request on a feature branch** against `main` for review before merging:
+
+| Phase | Branch / PR | Scope | Verification Criteria |
+| :--- | :--- | :--- | :--- |
+| **Phase 0 (Current)** | `docs/wiki-planning-and-implementation` (**PR #1**) | Planning, data model, implementation spec, and deployment docs | Radu reviews & approves docs |
+| **Phase 1** | `feat/wiki-scaffold-and-markdown` (PR #2) | `.NET 10` solution (`RServer.Web`, `RServer.Wiki`, `RServer.Wiki.Tests`), `/wiki` PathBase routing, Razor layout, `Markdig` + `HtmlSanitizer`, `[[wikilinks]]`, `InMemoryWikiRepository` | `dotnet build` & `dotnet test` pass; XSS sanitization & Markdown tests green |
+| **Phase 2** | `feat/firestore-crud-and-auth` (PR #3) | `FirestoreWikiRepository`, page CRUD, **`Public` checkbox (checked by default)**, Firebase Auth login + owner email allowlist, private-page `404` enforcement | Unit & HTTP integration tests prove private pages return `404` anonymously and `200` for owner |
+| **Phase 3** | `feat/version-history-diff-restore` (PR #4) | Append-only revision subcollection, `/history` UI, `DiffPlex` split & unified `/diff` UI, atomic `/restore/{version}`, private-era revision redaction | Tests verify optimistic concurrency, diff accuracy, append-only restore, and private-revision protection |
+| **Phase 4** | `feat/wiki-search-box` (PR #5) | `InMemorySearchIndexService`, top-bar search box (`/` & `Ctrl+K`), instant `/wiki/api/search` dropdown, `/wiki/search` results page with snippets | Tests prove private pages never appear in anonymous search results or snippets |
+| **Phase 5** | `feat/drive-file-uploads` (PR #6) | `IFileStorageService`, `GoogleDriveFileStorageService` (`My Drive/bin`), OAuth connect UI (`/wiki/admin/storage`), drag/drop/paste image embedding, binary attachments, `/wiki/files/{id}` auth proxy, optional `GcsFileStorageService` | Upload/download/delete integration tests; `nosniff` + `Content-Disposition` security header tests; private attachment `404` tests |
+| **Phase 6** | `chore/cloud-run-deployment` (PR #7) | `Dockerfile`, `firestore.rules`, `firestore.indexes.json`, deploy scripts, live deployment to `https://rserver.cloud.run/wiki`, Drive `My Drive/bin` wiring | Live smoke test on `https://rserver.cloud.run/wiki`: public/private pages, search, diff/restore, image & binary upload to `My Drive/bin` |
+
+---
+
+## 4. Automated & Manual Verification Plan
+
+### Automated Tests (`tests/RServer.Wiki.Tests`)
+- **Markdown & Security:** Verify GFM tables, fenced code, `[[wikilinks]]`, and that `<script>`, `<img onerror=...>`, and `javascript:` links are stripped by `HtmlSanitizer`.
+- **Visibility & Auth (`WebApplicationFactory`):**
+  - New page defaults to `isPublic = true`.
+  - Unchecking `Public` hides the page from anonymous `GET /wiki/p/{slug}` (`404`), sidebar, `/wiki/search`, `/wiki/api/search`, `/history`, `/diff`, and `/wiki/files/{id}`.
+  - Authenticated owner sees all public & private pages, revisions, search results, and attachments.
+- **Version History, Diff & Restore:**
+  - Saving creates sequential revisions (`v1`, `v2`, `v3`) and rejects stale `expectedVersion` (`409`).
+  - Restoring `v1` from `v3` creates `v4` with `restoredFromVersion = 1` without mutating `v1`–`v3`.
+  - Anonymous user cannot diff or view a private-era revision after a page becomes public.
+- **Storage Headers:** Verify raster images serve `inline`, while `.svg`, `.html`, `.zip`, `.bin` serve `attachment` with `X-Content-Type-Options: nosniff`.
+
+### Local Development Mode
+- Running `dotnet run --project src/RServer.Web` with `ASPNETCORE_ENVIRONMENT=Development` supports:
+  - **Zero-cloud mode:** `InMemoryWikiRepository` + `LocalDiskFileStorageService` + dev owner bypass flag (disabled in Production) for fast UI iteration.
+  - **Firestore Emulator mode:** Point `FIRESTORE_EMULATOR_HOST=localhost:8085` to test real Firestore transactions and queries locally before deploying.

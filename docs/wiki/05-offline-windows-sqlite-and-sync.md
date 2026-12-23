@@ -33,27 +33,88 @@ sequenceDiagram
 
 ---
 
-## 2. Running Locally on Windows (.NET 10 SDK + SQLite)
+## 2. Step-by-Step Windows PC Setup Guide (.NET 10 SDK & ASP.NET Core 10)
 
-### 2.1 Activation Modes
-No separate desktop app is required — `RServer.Web` supports a first-class **`Offline` storage mode** selected via CLI flag, environment variable, or `appsettings.Offline.json`:
+No separate desktop app or cloud credentials are required — the same ASP.NET Core 10 (`RServer.Web` + `RServer.Wiki`) application runs locally on Windows backed by SQLite.
 
-| Method | Example on Windows (PowerShell / CMD) |
+### 2.1 Prerequisites: Install .NET 10 SDK (Includes ASP.NET Core 10)
+
+Installing the **.NET 10 SDK** on Windows automatically includes the **ASP.NET Core 10 SDK & Runtime (`Microsoft.AspNetCore.App 10.0.x`)**, `Microsoft.NETCore.App 10.0.x`, and the `dotnet` CLI.
+
+1. **Install via `winget` (fastest — run in Windows Terminal or PowerShell):**
+   ```powershell
+   winget install Microsoft.DotNet.SDK.10
+   ```
+   *Or download the official Windows x64 installer directly from [dotnet.microsoft.com/download/dotnet/10.0](https://dotnet.microsoft.com/download/dotnet/10.0) (choose **.NET SDK 10.0**, not just the Runtime).*
+
+2. **Install Git for Windows** (if not already installed):
+   ```powershell
+   winget install Git.Git
+   ```
+
+3. **Close and reopen PowerShell**, then verify that both the **.NET 10 SDK** and **ASP.NET Core 10 Runtime** are installed:
+   ```powershell
+   dotnet --list-sdks
+   dotnet --list-runtimes
+   ```
+   You should see lines similar to:
+   ```text
+   10.0.xxx [C:\Program Files\dotnet\sdk]
+   Microsoft.AspNetCore.App 10.0.x [C:\Program Files\dotnet\shared\Microsoft.AspNetCore.App]
+   Microsoft.NETCore.App 10.0.x [C:\Program Files\dotnet\shared\Microsoft.NETCore.App]
+   ```
+
+### 2.2 Clone the Repository & Restore Packages Once (While Online)
+
+```powershell
+git clone https://github.com/radu-m-rusu/rserver.git
+cd rserver
+dotnet build RServer.sln
+```
+Running `dotnet build RServer.sln` once while connected to the internet caches all NuGet packages (including `Microsoft.Data.Sqlite`, `Markdig`, and `DiffPlex`) in your local Windows NuGet cache (`%USERPROFILE%\.nuget\packages`). After that, you can run and edit your wiki **100% offline with Wi-Fi turned off** using `--no-restore` or `.\scripts\run-offline.ps1`.
+
+### 2.3 Download Your Latest Cloud Wiki Snapshot (Optional)
+
+1. Open `https://rserver.cloud.run/wiki` and sign in as an admin (`radurusu@yahoo.com`, `radurusu@yhotmail.com`, or Google).
+2. On the homepage, click **Download Website as ZIP** to save `rserver-wiki-export-YYYYMMDD-HHmmssZ.zip` to your Windows `Downloads` folder.
+
+### 2.4 Start the Offline Wiki Locally on Windows
+
+| Method | Command on Windows (PowerShell / CMD) |
 | :--- | :--- |
-| **PowerShell helper script** | `.\scripts\run-offline.ps1` *(auto-opens `http://localhost:5080/wiki`)* |
-| **PowerShell + immediate ZIP import** | `.\scripts\run-offline.ps1 -ImportZip "C:\Users\radu\Downloads\rserver-wiki-export.zip"` |
-| **Direct `dotnet run`** | `dotnet run --project src\RServer.Web -- --offline --sqlite-path .\data\rserver-wiki.db --port 5080` |
-| **Environment variables** | `$env:Wiki__StorageMode="Sqlite"; $env:Wiki__SqlitePath=".\data\rserver-wiki.db"; dotnet run --project src\RServer.Web` |
+| **PowerShell script (recommended)** | `.\scripts\run-offline.ps1` *(starts on `http://127.0.0.1:5080/wiki` and opens your browser)* |
+| **PowerShell + import downloaded ZIP** | `.\scripts\run-offline.ps1 -ImportZip "$env:USERPROFILE\Downloads\rserver-wiki-export-YYYYMMDD-HHmmssZ.zip"` |
+| **If PowerShell blocks `.ps1` scripts** | `powershell -ExecutionPolicy Bypass -File .\scripts\run-offline.ps1 -ImportZip "$env:USERPROFILE\Downloads\rserver-wiki-export-YYYYMMDD-HHmmssZ.zip"` |
+| **Direct `dotnet run` (PowerShell / CMD)** | `dotnet run --project src\RServer.Web -- --offline --sqlite-path .\data\rserver-wiki.db --port 5080` |
+| **Direct `dotnet run` (100% offline, no NuGet network check)** | `dotnet run --no-restore --project src\RServer.Web -- --offline --sqlite-path .\data\rserver-wiki.db --port 5080` |
+| **Using environment variables** | `$env:Wiki__StorageMode="Sqlite"; $env:Wiki__SqlitePath=".\data\rserver-wiki.db"; dotnet run --project src\RServer.Web` |
 
-### 2.2 Offline Runtime Behavior
-- **Loopback-only binding:** Binds strictly to `http://127.0.0.1:5080` (configurable `--port`), never exposing the local offline instance to external LAN traffic unless explicitly overridden.
-- **Zero-cloud offline auth (`OfflineLocalAuthenticationHandler`):** When `Wiki:StorageMode == "Sqlite"`, Firebase Auth is bypassed locally and requests are authenticated automatically as the local offline admin (`radu (Offline)`), displaying a clear **`Offline SQLite Mode`** badge in the top bar so you can never confuse your local copy with the live site.
+### 2.5 Offline Sign-In & Local Editing Behavior
+- **Loopback-only binding:** Binds strictly to `http://127.0.0.1:5080` (configurable via `-Port` / `--port`), so your local offline copy is never exposed to external network traffic.
+- **Automatic Local Offline Admin (Zero Cloud Sign-In Required):** When running with `--offline` (`Wiki:StorageMode == "Sqlite"`), cloud sign-in is bypassed automatically and your browser is signed in locally as `radu (Offline)` with full admin permissions. You will see an **`Offline Mode`** badge next to the logo in the top bar so you can always distinguish your local PC copy from the live web site.
+- **Importing a ZIP After Startup:** You can also open `http://127.0.0.1:5080/wiki/admin/sync` at any time to upload and import a downloaded cloud ZIP (with a choice between **Merge & keep unsynced local edits** or **Clean replace**).
 - **Full Feature Parity Offline:**
   - Create, edit, and delete Markdown pages with live preview, `[[wikilinks]]`, tags, and the **`Public` checkbox (checked by default)**
   - Top-bar search box + full `/wiki/search` results page
   - Local version history (`/wiki/p/{slug}/history`), **`DiffPlex`** split/unified diffs, and append-only restore
-  - Embedded image & binary file uploads stored locally in SQLite / `./data/files/` and served at `/wiki/files/{id}`
-  - Export static `file://` ZIP **and** compact Sync Changes ZIP
+  - Embedded image & binary file uploads stored inside your single local SQLite file (`.\data\rserver-wiki.db`) and served at `/wiki/files/{id}`
+  - Export a compact **Offline Changes ZIP** at `/wiki/admin/sync` (or a full static `file://` website ZIP from the homepage)
+
+### 2.6 Syncing Offline Edits Back to `https://rserver.cloud.run/wiki`
+
+1. On your local offline wiki (`http://127.0.0.1:5080/wiki/admin/sync`), click **Export Offline Changes ZIP** to download `rserver-wiki-sync-YYYYMMDD-HHmmssZ.zip`.
+2. Open the live site at `https://rserver.cloud.run/wiki/admin/sync` (signed in as an admin) and upload that ZIP file.
+3. Click **Preview Changes** to inspect every New page, Clean Update, Conflict (with side-by-side diffs), Delete, and new attachment.
+4. Click **Apply Selected Changes** to save approved changes as new versions (`vN+1`) without overwriting previous cloud history.
+5. Optionally click **Mark All Synced** on your local offline `/wiki/admin/sync` page once applied.
+
+### 2.7 Windows Troubleshooting
+- **PowerShell says *"running scripts is disabled on this system"*:** Run with bypass:
+  `powershell -ExecutionPolicy Bypass -File .\scripts\run-offline.ps1`
+- **Port `5080` is already in use:** Pick another port:
+  `.\scripts\run-offline.ps1 -Port 5090`
+- **`dotnet` is not recognized or only .NET 8/9 shows up:** Install the **.NET 10 SDK** (`winget install Microsoft.DotNet.SDK.10`) and open a fresh PowerShell window. Note that the *.NET Runtime* alone cannot run `dotnet run`; the **.NET 10 SDK** is required.
+- **Completely offline launch fails during NuGet restore:** Run `dotnet build RServer.sln` once while online, then launch offline with `dotnet run --no-restore --project src\RServer.Web -- --offline`.
 
 ---
 

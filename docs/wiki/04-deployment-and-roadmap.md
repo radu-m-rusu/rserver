@@ -101,6 +101,7 @@ gcloud run deploy rserver \
   --max-instances 2 \
   --memory 512Mi \
   --cpu 1 \
+  --timeout 300 \
   --use-http2 \
   --set-env-vars "Storage__Provider=GoogleDrive,Storage__DriveDefaultFolder=bin,WikiAuth__AllowedEditorEmails=<owner-email>" \
   --set-secrets "GoogleDrive__ClientId=drive-oauth-client-id:latest,GoogleDrive__ClientSecret=drive-oauth-client-secret:latest"
@@ -112,7 +113,7 @@ gcloud beta run domain-mappings create \
   --domain rserver.cloud.run
 ```
 
-> **Note on `--use-http2`:** Enabling HTTP/2 on Cloud Run lifts the HTTP/1.1 32 MiB request body cap so larger binary file uploads can stream smoothly to `My Drive/bin` (still bounded by our configurable `Storage:MaxUploadBytes` guardrail).
+> **Note on `--use-http2` and `--timeout 300`:** Enabling HTTP/2 on Cloud Run lifts the HTTP/1.1 32 MiB request body cap for larger binary uploads, and a 300-second timeout ensures streaming a full offline website ZIP with many images completes reliably.
 
 ### 2.6 Optional GCS Bucket Setup (If Enabled Later)
 
@@ -144,7 +145,8 @@ Every implementation milestone will be opened as a focused **Pull Request on a f
 | **Phase 3** | `feat/version-history-diff-restore` (PR #4) | Append-only revision subcollection, `/history` UI, `DiffPlex` split & unified `/diff` UI, atomic `/restore/{version}`, private-era revision redaction | Tests verify optimistic concurrency, diff accuracy, append-only restore, and private-revision protection |
 | **Phase 4** | `feat/wiki-search-box` (PR #5) | `InMemorySearchIndexService`, top-bar search box (`/` & `Ctrl+K`), instant `/wiki/api/search` dropdown, `/wiki/search` results page with snippets | Tests prove private pages never appear in anonymous search results or snippets |
 | **Phase 5** | `feat/drive-file-uploads` (PR #6) | `IFileStorageService`, `GoogleDriveFileStorageService` (`My Drive/bin`), OAuth connect UI (`/wiki/admin/storage`), drag/drop/paste image embedding, binary attachments, `/wiki/files/{id}` auth proxy, optional `GcsFileStorageService` | Upload/download/delete integration tests; `nosniff` + `Content-Disposition` security header tests; private attachment `404` tests |
-| **Phase 6** | `chore/cloud-run-deployment` (PR #7) | `Dockerfile`, `firestore.rules`, `firestore.indexes.json`, deploy scripts, live deployment to `https://rserver.cloud.run/wiki`, Drive `My Drive/bin` wiring | Live smoke test on `https://rserver.cloud.run/wiki`: public/private pages, search, diff/restore, image & binary upload to `My Drive/bin` |
+| **Phase 6** | `feat/offline-static-zip-export` (PR #7) | `IStaticSiteExporter` (`StaticSiteZipExporter` + `OfflineHtmlRewriter`), owner-only **"Download Website as ZIP"** button on `/wiki`, `POST /wiki/admin/export-zip`, relative-path rewriting, embedded images & attachments, `file://` offline search, Markdown backup | Integration tests extract the generated ZIP, verify every `href`/`src` resolves to a bundled file, confirm zero `/wiki/` absolute paths remain, and confirm anonymous callers receive `401`/`302` |
+| **Phase 7** | `chore/cloud-run-deployment` (PR #8) | `Dockerfile`, `firestore.rules`, `firestore.indexes.json`, deploy scripts, live deployment to `https://rserver.cloud.run/wiki`, Drive `My Drive/bin` wiring | Live smoke test on `https://rserver.cloud.run/wiki`: public/private pages, search, diff/restore, image & binary upload to `My Drive/bin`, and offline ZIP download extracted & opened locally |
 
 ---
 
@@ -161,6 +163,11 @@ Every implementation milestone will be opened as a focused **Pull Request on a f
   - Restoring `v1` from `v3` creates `v4` with `restoredFromVersion = 1` without mutating `v1`–`v3`.
   - Anonymous user cannot diff or view a private-era revision after a page becomes public.
 - **Storage Headers:** Verify raster images serve `inline`, while `.svg`, `.html`, `.zip`, `.bin` serve `attachment` with `X-Content-Type-Options: nosniff`.
+- **Offline Static ZIP Export:**
+  - Anonymous request to `POST /wiki/admin/export-zip` is rejected (`401`/`302`); homepage `/wiki` does not render the export button when logged out.
+  - Owner export produces a valid ZIP archive containing `index.html`, `pages/*.html`, `files/*`, `assets/wiki.css`, `assets/search-index.js`, `markdown/*.md`, and `manifest.json`.
+  - Every rewritten `<img src="...">` and internal `<a href="...">` inside `index.html` and `pages/*.html` resolves to an existing entry in the ZIP (works cleanly over `file://`).
+  - `includePrivate=false` excludes private pages and private-only attachments from the exported ZIP and offline search index.
 
 ### Local Development Mode
 - Running `dotnet run --project src/RServer.Web` with `ASPNETCORE_ENVIRONMENT=Development` supports:

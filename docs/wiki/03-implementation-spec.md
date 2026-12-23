@@ -28,7 +28,7 @@ rserver/
 │   │   │   ├── Shared/
 │   │   │   │   ├── _Layout.cshtml      # Top bar (Search Box + Auth), Sidebar tree, Theme toggle
 │   │   │   │   └── _PageSidebar.cshtml
-│   │   │   ├── Index.cshtml            # /wiki (loads "home" page or welcome index)
+│   │   │   ├── Index.cshtml            # /wiki (loads "home" page + owner "Download Website as ZIP" button)
 │   │   │   ├── ViewPage.cshtml         # /wiki/p/{slug} (rendered Markdown + attachments)
 │   │   │   ├── EditPage.cshtml         # /wiki/p/{slug}/edit (editor + Public checkbox + uploader)
 │   │   │   ├── History.cshtml          # /wiki/p/{slug}/history (version list + compare + restore)
@@ -41,6 +41,7 @@ rserver/
 │   │   │   ├── AuthEndpoints.cs        # POST /wiki/auth/session, POST /wiki/auth/logout
 │   │   │   ├── SearchEndpoints.cs      # GET /wiki/api/search?q=...
 │   │   │   ├── FileEndpoints.cs        # POST /wiki/api/files/upload, GET/DELETE /wiki/files/{id}
+│   │   │   ├── ExportEndpoints.cs      # POST /wiki/admin/export-zip (streaming static offline ZIP)
 │   │   │   └── DriveOAuthEndpoints.cs  # GET /wiki/admin/storage/drive/connect & callback
 │   │   └── wwwroot/
 │   │       ├── css/wiki.css            # Clean responsive light/dark styles + diff colors
@@ -54,13 +55,15 @@ rserver/
 │       │   ├── WikiRevision.cs
 │       │   ├── WikiAttachment.cs
 │       │   ├── DiffResult.cs
-│       │   └── SearchHit.cs
+│       │   ├── SearchHit.cs
+│       │   └── StaticExportOptions.cs
 │       ├── Abstractions/
 │       │   ├── IWikiRepository.cs
 │       │   ├── IFileStorageService.cs
 │       │   ├── ISearchIndexService.cs
 │       │   ├── IMarkdownService.cs
-│       │   └── IDiffService.cs
+│       │   ├── IDiffService.cs
+│       │   └── IStaticSiteExporter.cs
 │       ├── Repositories/
 │       │   ├── FirestoreWikiRepository.cs
 │       │   └── InMemoryWikiRepository.cs   # Local dev & fast unit/integration tests
@@ -72,6 +75,8 @@ rserver/
 │           ├── MarkdigMarkdownService.cs
 │           ├── DiffPlexDiffService.cs
 │           ├── InMemorySearchIndexService.cs
+│           ├── StaticSiteZipExporter.cs
+│           ├── OfflineHtmlRewriter.cs
 │           └── SlugNormalizer.cs
 └── tests/
     └── RServer.Wiki.Tests/             # xUnit unit & WebApplicationFactory integration tests
@@ -79,6 +84,7 @@ rserver/
         ├── DiffServiceTests.cs
         ├── SearchIndexVisibilityTests.cs
         ├── RevisionAndRestoreTests.cs
+        ├── StaticSiteExportTests.cs
         └── AccessControlIntegrationTests.cs
 ```
 
@@ -128,6 +134,7 @@ In `Program.cs`, the app listens on `PORT` (default `8080` on Cloud Run), config
 | `POST` | `/wiki/auth/session` | Firebase ID Token | Verifies ID token + owner email allowlist → issues `HttpOnly` auth cookie |
 | `POST` | `/wiki/auth/logout` | Owner + CSRF | Clears auth cookie |
 | `GET` | `/wiki/admin/storage` | Owner | Shows Drive connection status (`My Drive/bin`), test upload, provider config |
+| `POST` | `/wiki/admin/export-zip` | Owner + CSRF | Streams a self-contained offline static copy of the wiki (HTML, CSS, offline search, images, attachments, raw Markdown) as a `.zip` download |
 | `GET` | `/wiki/healthz` | Public | Lightweight `200 OK` liveness check for Cloud Run |
 
 ---
@@ -175,6 +182,54 @@ To deliver instant search **without paying Firestore reads per search** or addin
   - Character/word-level inline highlight spans for modified lines.
 - All diff text is HTML-encoded via Razor (`@piece.Text`) — raw Markdown source is diffed safely with zero XSS risk.
 
+### 4.5 Offline Static Site ZIP Export (`StaticSiteZipExporter`)
+
+Allows the signed-in owner to click **"Download Website as ZIP"** on the homepage (`/wiki`) and extract a completely self-contained static website that opens directly from disk via `file://` in any browser (including all embedded images, attachments, CSS, and client-side search, with no local server needed).
+
+#### Generated ZIP Directory Structure
+
+```text
+rserver-wiki-export-YYYYMMDD-HHmmssZ/
+├── index.html                           # Offline homepage (renders "home" page + full page index + search box)
+├── assets/
+│   ├── wiki.css                         # Self-contained stylesheet (light/dark theme, typography, code styling)
+│   ├── offline-search.js                # Pure vanilla JS search over window.WIKI_SEARCH_INDEX (zero fetch() calls)
+│   └── search-index.js                  # Embedded JS payload: window.WIKI_SEARCH_INDEX = [...]
+├── pages/
+│   ├── home.html                        # Static rendered HTML for each wiki page
+│   ├── linux-networking.html
+│   └── ...
+├── files/
+│   ├── {attachmentId}-{safeFileName}    # All embedded images and attached binary files (deduplicated)
+│   └── ...
+├── markdown/
+│   ├── home.md                          # Raw Markdown source with YAML frontmatter (portable backup)
+│   └── ...
+└── manifest.json                        # Export metadata (UTC timestamp, page/file counts, SHA-256 checksums, warnings)
+```
+
+#### Relative-Path Rewriting (`OfflineHtmlRewriter`)
+
+Standard root-relative URLs (`/wiki/p/slug`, `/wiki/files/{id}`, `/wiki/css/wiki.css`) break when opened directly via `file://`. Before writing each HTML page to the ZIP, `OfflineHtmlRewriter` rewrites internal paths relative to the file's depth:
+
+| Original URL in Rendered HTML | Rewritten in `index.html` | Rewritten in `pages/{slug}.html` |
+| :--- | :--- | :--- |
+| `/wiki` or `/wiki/` | `index.html` | `../index.html` |
+| `/wiki/p/{targetSlug}` (with optional `#anchor`) | `pages/{targetSlug}.html#anchor` | `{targetSlug}.html#anchor` |
+| `/wiki/files/{attachmentId}` (both `<img src>` and `<a href>`) | `files/{attachmentId}-{safeFileName}` | `../files/{attachmentId}-{safeFileName}` |
+| `/wiki/css/wiki.css` | `assets/wiki.css` | `../assets/wiki.css` |
+
+#### `file://`-Safe Offline Search
+Browsers block `fetch('./search-index.json')` on `file://` origins due to CORS. Instead, `StaticSiteZipExporter` writes `assets/search-index.js` defining `window.WIKI_SEARCH_INDEX = [...]` (containing titles, tags, relative page paths, and plain-text excerpts) and loads it via a normal `<script>` tag so the offline search box works reliably on Windows, macOS, and Linux directly from an extracted folder.
+
+#### Streaming, Performance & Guardrails
+- **Direct Streaming:** Uses `.NET`'s `System.IO.Compression.ZipArchive` (`ZipArchiveMode.Create`, `leaveOpen: true`) writing directly to `HttpResponse.Body` — never buffers the full ZIP archive in RAM.
+- **Smart Compression:** Uses `CompressionLevel.NoCompression` (`Store`) for already-compressed formats (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.pdf`, `.zip`, `.gz`, `.mp4`) and `CompressionLevel.Optimal` for text assets (`.html`, `.css`, `.js`, `.md`, `.json`).
+- **Deduplication & Concurrency Lock:** Each unique `attachmentId` referenced across pages (or attached to included pages) is streamed from `IFileStorageService` (`My Drive/bin` or GCS) **at most once**. A `SemaphoreSlim(1, 1)` serializes exports so accidental double-clicks cannot spawn parallel Drive downloads.
+- **Export Options (`StaticExportOptions`):**
+  - `IncludePrivatePages` (default: `true` for owner) — when `false`, strips private pages, their attachments, and their search index entries to produce a clean shareable public bundle.
+  - `IncludeBinaryAttachments` (default: `true`) — always includes embedded images; unchecking skips non-image binary attachments for a smaller archive.
+
 ---
 
 ## 5. UI / UX Design Summary
@@ -182,6 +237,7 @@ To deliver instant search **without paying Firestore reads per search** or addin
 - **No Heavy SPA Build Chain:** Clean server-rendered Razor Pages + small vanilla ES modules (`editor.js`, `search.js`, `auth.js`) and modern CSS variables (automatic light/dark mode with manual toggle). Fast cold starts and minimal bundle weight.
 - **Layout:**
   - **Top Bar:** Brand (`rserver / wiki`), **Search Box** (`Ctrl+K`), `+ New Page` button (when signed in), Theme toggle, Sign In / Owner badge.
+  - **Homepage (`/wiki`) Owner Actions:** Displays a **"Download Website as ZIP"** button (with compact optional checkboxes for *Include private pages* and *Include binary attachments*, both checked by default) visible **only when signed in as the owner**. Clicking submits a CSRF-protected `POST /wiki/admin/export-zip` and streams the downloadable `.zip` archive with a loading state indicator.
   - **Left Sidebar (collapsible on mobile):** Page list grouped by tags or alphabetical, lock icon next to private pages (owner-only), recent edits.
   - **Main Reading Pane:** Clean typography (`max-width: 78ch`), breadcrumb + `Public`/`Private` badge, `Edit` & `History (vN)` buttons, Table of Contents, rendered Markdown, and collapsible **Attachments** list at the bottom.
 - **Editor View (`/wiki/p/{slug}/edit`):**
@@ -197,7 +253,8 @@ To deliver instant search **without paying Firestore reads per search** or addin
 
 - [ ] **XSS Prevention:** All rendered Markdown passes through `HtmlSanitizer`; all search snippets and diff lines are HTML-encoded.
 - [ ] **Binary Upload Safety:** `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, and `Content-Disposition: attachment` for non-raster/SVG/binary files.
-- [ ] **CSRF Protection:** ASP.NET Core Antiforgery tokens enforced on every `POST` / `DELETE` endpoint and form.
+- [ ] **CSRF Protection:** ASP.NET Core Antiforgery tokens enforced on every `POST` / `DELETE` endpoint and form (including `POST /wiki/admin/export-zip`).
+- [ ] **Owner-Only ZIP Export:** `POST /wiki/admin/export-zip` requires `[Authorize(Policy = "WikiEditor")]`, serializes concurrent requests, sanitizes ZIP entry paths against zip-slip (`..`), and omits private pages/attachments when `IncludePrivatePages = false`.
 - [ ] **Anti-Enumeration for Private Pages & Attachments:** Return `404 Not Found` (not `403 Forbidden`) to anonymous users requesting private slugs, private revisions, or private attachments.
 - [ ] **Private-Era Revision Protection:** Anonymous users cannot inspect historical revisions whose `isPublic` was `false`.
 - [ ] **Secrets Hygiene:** Drive OAuth Client Secret, Refresh Token, and Data Protection keys live in Google Secret Manager (never committed to git; blocked by `.gitignore`).

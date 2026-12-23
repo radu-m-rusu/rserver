@@ -27,6 +27,7 @@
   document.getElementById('logout-btn')?.addEventListener('click', async () => {
     window.__rserverDriveToken = null;
     window.__rserverDriveTokenExp = 0;
+    try { await window.__rserverFirebaseSignOut?.(); } catch { /* ignore */ }
     await fetch('/wiki/auth/logout', { method: 'POST' });
     window.location.href = '/wiki';
   });

@@ -26,7 +26,7 @@ public sealed class IndexModel : WikiPageModelBase
         ActiveSlug = "home";
 
         var home = await _repo.GetPageAsync("home", ct);
-        if (home is not null && (home.IsPublic || IsEditor))
+        if (home is not null && (home.IsPublic || CanViewPrivate))
         {
             HomePage = home;
             var slugs = new HashSet<string>(SidebarPages.Select(p => p.Slug), StringComparer.OrdinalIgnoreCase);

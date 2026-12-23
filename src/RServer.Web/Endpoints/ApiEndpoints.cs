@@ -20,7 +20,7 @@ public static class ApiEndpoints
         // Health check
         app.MapGet("/healthz", () => Results.Ok(new { status = "ok", service = "rserver-wiki" }));
 
-        // Firebase Session exchange (verifies official Firebase ID token -> official Firebase Session Cookie)
+        // Firebase Session exchange (14-day max Firebase Session Cookie + silent client renewal so users never re-enter passwords)
         app.MapPost("/auth/session", async (
             [FromBody] SessionRequest req,
             IFirebaseTokenVerifier verifier,
@@ -34,10 +34,10 @@ public static class ApiEndpoints
             if (verified is null)
                 return Results.Unauthorized();
 
-            if (!verified.IsAllowedEditor)
-                return Results.Json(new { error = "This account is not authorized to edit this wiki." }, statusCode: StatusCodes.Status403Forbidden);
+            if (!verified.IsAllowedUser)
+                return Results.Json(new { error = "This account is not authorized for this wiki. Ask an admin to add your account." }, statusCode: StatusCodes.Status403Forbidden);
 
-            var sessionDuration = TimeSpan.FromDays(5);
+            var sessionDuration = TimeSpan.FromDays(14); // Maximum Firebase session cookie lifetime; auto-renewed silently by auth-keepalive.js
             var sessionCookie = await verifier.CreateSessionCookieAsync(req.IdToken, sessionDuration, ct);
             ctx.Response.Cookies.Append(FirebaseAuthenticationHandler.SessionCookieName, sessionCookie, new CookieOptions
             {
@@ -45,10 +45,35 @@ public static class ApiEndpoints
                 Secure = ctx.Request.IsHttps || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("K_SERVICE")),
                 SameSite = SameSiteMode.Lax,
                 Path = "/wiki",
-                MaxAge = sessionDuration
+                MaxAge = sessionDuration,
+                Expires = DateTimeOffset.UtcNow.Add(sessionDuration)
             });
 
-            return Results.Ok(new { email = verified.Email, name = verified.DisplayName, isEditor = true });
+            return Results.Ok(new
+            {
+                username = verified.Username,
+                email = verified.Email,
+                name = verified.DisplayName,
+                role = verified.Role,
+                isAdmin = verified.IsAdmin,
+                isEditor = verified.IsEditor
+            });
+        });
+
+        app.MapGet("/auth/status", (HttpContext ctx) =>
+        {
+            if (ctx.User?.Identity?.IsAuthenticated != true)
+                return Results.Ok(new { authenticated = false });
+
+            return Results.Ok(new
+            {
+                authenticated = true,
+                username = ctx.User.GetUsername(),
+                email = ctx.User.GetEmail(),
+                role = ctx.User.GetWikiRole(),
+                isAdmin = ctx.User.IsWikiAdmin(),
+                isEditor = ctx.User.IsWikiEditor()
+            });
         });
 
         app.MapPost("/auth/logout", (HttpContext ctx) =>
@@ -65,8 +90,8 @@ public static class ApiEndpoints
             HttpContext ctx,
             CancellationToken ct) =>
         {
-            var isEditor = ctx.User.IsWikiEditor();
-            var hits = await searchIndex.SearchAsync(q ?? string.Empty, includePrivate: isEditor, limit: limit ?? 10, ct);
+            var canViewPrivate = ctx.User.CanViewPrivatePages();
+            var hits = await searchIndex.SearchAsync(q ?? string.Empty, includePrivate: canViewPrivate, limit: limit ?? 10, ct);
             return Results.Ok(hits.Select(h => new
             {
                 slug = h.Slug,
@@ -228,9 +253,9 @@ public static class ApiEndpoints
             var att = await repo.GetAttachmentAsync(id, ct);
             if (att is null) return Results.NotFound();
 
-            var isEditor = ctx.User.IsWikiEditor();
+            var canViewPrivate = ctx.User.CanViewPrivatePages();
             var page = await repo.GetPageAsync(att.PageSlug, ct);
-            if (page is not null && !page.IsPublic && !isEditor)
+            if (page is not null && !page.IsPublic && !canViewPrivate)
                 return Results.NotFound();
 
             if (!string.IsNullOrWhiteSpace(att.Sha256) &&

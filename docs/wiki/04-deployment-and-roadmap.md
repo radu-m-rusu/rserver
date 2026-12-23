@@ -71,12 +71,12 @@ gcloud firestore databases create \
 
 Deploy `firestore.rules` (server-side only) and `firestore.indexes.json` via Firebase CLI or `gcloud firestore indexes composite create`.
 
-### 2.3 Configure Firebase Authentication
+### 2.3 Configure Firebase Authentication (Username/Password + Google Sign-In)
 
-1. Enable **Firebase Authentication** in the GCP/Firebase project.
-2. Enable the **Google** sign-in provider.
-3. Add `rserver.cloud.run` (and `localhost` for local development) to **Authorized Domains** in Firebase Auth settings.
-4. Set `WikiAuth__AllowedEditorEmails=<your-google-email>` as an environment variable on Cloud Run.
+1. Enable **Firebase Authentication** in the GCP/Firebase project (`arctic-depth-13zd3`).
+2. Enable **Google** sign-in (configured automatically via `gcloud alpha firebase auth providers enable`) and authorize `rserver.cloud.run`, the Cloud Run `.run.app` URLs, and `localhost`.
+3. Enable **Email/Password** sign-in once in **Firebase Console → Authentication → Sign-in method → Email/Password → Enable**.
+4. Create the default admin user (`radu`, mapped to `radu@rserver.wiki`, role `admin`) and any additional users (`editor` / `viewer`) via **`https://rserver.cloud.run/wiki/admin/users`** (after signing in with Google) or directly in **Firebase Console → Authentication → Users**. Never commit passwords to git or documentation.
 
 ### 2.4 Configure Personal Google Drive OAuth (`My Drive/bin`)
 

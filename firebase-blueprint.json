@@ -246,6 +246,49 @@
         "dataBase64",
         "ownerId"
       ]
+    },
+    "WikiUser": {
+      "title": "Wiki User Profile",
+      "description": "Non-secret user profile and role mapping for Firebase Auth accounts (passwords are managed exclusively in Firebase Authentication).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID",
+          "maxLength": 128
+        },
+        "username": {
+          "type": "string",
+          "description": "Simple lowercase username alias (no complexity requirements)",
+          "maxLength": 64
+        },
+        "email": {
+          "type": "string",
+          "description": "Firebase Auth login email (e.g., <username>@rserver.wiki or Google email)",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Wiki access role: admin, editor, or viewer",
+          "maxLength": 20
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Admin email who created the user",
+          "maxLength": 320
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "email",
+        "role"
+      ]
     }
   },
   "firestore": {
@@ -264,6 +307,10 @@
     "/wiki_attachments/{attachmentId}/chunks/{chunkIndex}": {
       "schema": "WikiAttachmentChunk",
       "description": "Binary content chunks for attachment serving and offline export"
+    },
+    "/wiki_users/{uid}": {
+      "schema": "WikiUser",
+      "description": "Non-secret user profiles and wiki roles (admin, editor, viewer)"
     }
   }
 }

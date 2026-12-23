@@ -19,6 +19,12 @@ public interface IWikiRepository
     Task<IReadOnlyList<WikiAttachment>> ListAttachmentsForPageAsync(string pageSlug, CancellationToken ct = default);
     Task<IReadOnlyList<WikiAttachment>> ListAllAttachmentsAsync(CancellationToken ct = default);
     Task<bool> DeleteAttachmentAsync(string attachmentId, CancellationToken ct = default);
+
+    Task<WikiUser?> GetUserByUidAsync(string uid, CancellationToken ct = default);
+    Task<WikiUser?> GetUserByEmailAsync(string email, CancellationToken ct = default);
+    Task<IReadOnlyList<WikiUser>> ListUsersAsync(CancellationToken ct = default);
+    Task UpsertUserAsync(WikiUser user, CancellationToken ct = default);
+    Task<bool> DeleteUserAsync(string uid, CancellationToken ct = default);
 }
 
 public interface IMarkdownService

@@ -10,11 +10,64 @@ public sealed class WikiOptions
     public string ProjectId { get; set; } = string.Empty;
     public string FirestoreDatabaseId { get; set; } = "rserver-wiki-db";
     public string AllowedEditorEmail { get; set; } = "radumrusu@gmail.com";
+    public string DefaultAdminUsername { get; set; } = "radu";
+    public string UsernameEmailDomain { get; set; } = "rserver.wiki";
     public string DriveDefaultFolder { get; set; } = "bin";
     public string GoogleClientId { get; set; } = string.Empty;
     public long MaxUploadBytes { get; set; } = 30 * 1024 * 1024; // 30 MiB
     public long MaxInlineCacheBytes { get; set; } = 8 * 1024 * 1024; // 8 MiB chunk cache in Firestore
     public bool UseInMemoryRepository { get; set; } = false;
+
+    public string DefaultAdminEmail => $"{DefaultAdminUsername.Trim().ToLowerInvariant()}@{UsernameEmailDomain}";
+
+    public string ResolveLoginEmail(string usernameOrEmail)
+    {
+        var trimmed = (usernameOrEmail ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(trimmed)) return string.Empty;
+        return trimmed.Contains('@') ? trimmed : $"{trimmed}@{UsernameEmailDomain}";
+    }
+
+    public bool IsBootstrapAdminEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return false;
+        return string.Equals(email, AllowedEditorEmail, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(email, DefaultAdminEmail, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+public static class WikiRoles
+{
+    public const string Admin = "admin";
+    public const string Editor = "editor";
+    public const string Viewer = "viewer";
+
+    public static string Normalize(string? role) => (role ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        Admin => Admin,
+        Editor => Editor,
+        _ => Viewer
+    };
+
+    public static bool CanEdit(string? role) =>
+        string.Equals(role, Admin, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(role, Editor, StringComparison.OrdinalIgnoreCase);
+
+    public static bool CanViewPrivate(string? role) =>
+        CanEdit(role) || string.Equals(role, Viewer, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsAdmin(string? role) =>
+        string.Equals(role, Admin, StringComparison.OrdinalIgnoreCase);
+}
+
+public sealed class WikiUser
+{
+    public string Uid { get; set; } = string.Empty;
+    public string Username { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string Role { get; set; } = WikiRoles.Viewer;
+    public DateTimeOffset CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = string.Empty;
 }
 
 public sealed class WikiPage

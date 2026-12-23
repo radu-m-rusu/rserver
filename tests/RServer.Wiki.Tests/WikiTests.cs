@@ -319,6 +319,29 @@ public sealed class WikiWebIntegrationTests : IClassFixture<WikiTestWebAppFactor
         // Owner new-page form has Public checkbox checked by default!
         var newPageHtml = await ownerClient.GetStringAsync("/wiki/new");
         Assert.Matches(new Regex(@"<input[^>]*id=""public-checkbox""[^>]*checked=""checked"""), newPageHtml);
+
+        // Admin can access /wiki/admin/users; editor & viewer cannot
+        var adminUsersRes = await ownerClient.GetAsync("/wiki/admin/users");
+        Assert.Equal(HttpStatusCode.OK, adminUsersRes.StatusCode);
+
+        using var viewerClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        viewerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "test-viewer-token");
+        Assert.Equal(HttpStatusCode.OK, (await viewerClient.GetAsync("/wiki/p/locked-doc")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync("/wiki/new")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.GetAsync("/wiki/admin/users")).StatusCode);
+
+        using var editorClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        editorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "test-editor-token");
+        Assert.Equal(HttpStatusCode.OK, (await editorClient.GetAsync("/wiki/new")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await editorClient.GetAsync("/wiki/admin/users")).StatusCode);
+
+        // Verify username alias resolution has no complexity restrictions
+        var opts = new WikiOptions { DefaultAdminUsername = "radu", UsernameEmailDomain = "rserver.wiki" };
+        Assert.Equal("radu@rserver.wiki", opts.ResolveLoginEmail("radu"));
+        Assert.Equal("alice@rserver.wiki", opts.ResolveLoginEmail("Alice"));
+        Assert.Equal("custom@example.com", opts.ResolveLoginEmail("custom@example.com"));
+        Assert.True(opts.IsBootstrapAdminEmail("radu@rserver.wiki"));
+        Assert.True(opts.IsBootstrapAdminEmail("radumrusu@gmail.com"));
     }
 }
 
@@ -347,12 +370,13 @@ public sealed class WikiTestWebAppFactory : WebApplicationFactory<Program>
 
     private sealed class FakeFirebaseTokenVerifier : IFirebaseTokenVerifier
     {
-        public Task<VerifiedFirebaseUser?> VerifyIdTokenAsync(string idToken, CancellationToken ct = default)
+        public Task<VerifiedFirebaseUser?> VerifyIdTokenAsync(string idToken, CancellationToken ct = default) => idToken switch
         {
-            if (idToken == "test-owner-token")
-                return Task.FromResult<VerifiedFirebaseUser?>(new VerifiedFirebaseUser("owner-uid", "radumrusu@gmail.com", true, "Radu", true));
-            return Task.FromResult<VerifiedFirebaseUser?>(null);
-        }
+            "test-owner-token" => Task.FromResult<VerifiedFirebaseUser?>(new VerifiedFirebaseUser("owner-uid", "radu", "radumrusu@gmail.com", true, "Radu", WikiRoles.Admin, true)),
+            "test-editor-token" => Task.FromResult<VerifiedFirebaseUser?>(new VerifiedFirebaseUser("editor-uid", "alice", "alice@rserver.wiki", true, "Alice", WikiRoles.Editor, true)),
+            "test-viewer-token" => Task.FromResult<VerifiedFirebaseUser?>(new VerifiedFirebaseUser("viewer-uid", "bob", "bob@rserver.wiki", true, "Bob", WikiRoles.Viewer, true)),
+            _ => Task.FromResult<VerifiedFirebaseUser?>(null)
+        };
 
         public Task<VerifiedFirebaseUser?> VerifySessionCookieAsync(string sessionCookie, CancellationToken ct = default) =>
             VerifyIdTokenAsync(sessionCookie, ct);

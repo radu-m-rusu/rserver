@@ -27,7 +27,7 @@ public sealed class DiffModel : WikiPageModelBase
         await LoadSidebarAsync(ct);
 
         var page = await _repo.GetPageAsync(normalized, ct);
-        if (page is null || (!page.IsPublic && !IsEditor))
+        if (page is null || (!page.IsPublic && !CanViewPrivate))
             return NotFound();
 
         if (from <= 0) from = Math.Max(1, page.CurrentVersion - 1);
@@ -39,7 +39,7 @@ public sealed class DiffModel : WikiPageModelBase
             return NotFound();
 
         // Private-era revision protection
-        if (!IsEditor && (!fromRev.IsPublic || !toRev.IsPublic))
+        if (!CanViewPrivate && (!fromRev.IsPublic || !toRev.IsPublic))
             return NotFound();
 
         WikiPageItem = page;

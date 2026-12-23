@@ -14,14 +14,17 @@ public abstract class WikiPageModelBase : PageModel
         SearchIndex = searchIndex;
     }
 
+    public bool IsAdmin => User.IsWikiAdmin();
     public bool IsEditor => User.IsWikiEditor();
+    public bool CanViewPrivate => User.CanViewPrivatePages();
     public string CurrentUserEmail => User.GetEmail();
+    public string CurrentUsername => User.GetUsername();
     public IReadOnlyList<WikiPage> SidebarPages { get; private set; } = [];
     public string? ActiveSlug { get; protected set; }
 
     protected async Task LoadSidebarAsync(CancellationToken ct = default)
     {
-        SidebarPages = await SearchIndex.ListCachedPagesAsync(includePrivate: IsEditor, ct);
+        SidebarPages = await SearchIndex.ListCachedPagesAsync(includePrivate: CanViewPrivate, ct);
     }
 
     public static string FormatBytes(long bytes)

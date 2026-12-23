@@ -43,7 +43,7 @@ public sealed class FirebaseAuthenticationHandler : AuthenticationHandler<Authen
             verifiedUser = await _verifier.VerifySessionCookieAsync(cookieVal, Context.RequestAborted);
         }
 
-        if (verifiedUser is null)
+        if (verifiedUser is null || !verifiedUser.IsAllowedUser)
             return AuthenticateResult.NoResult();
 
         var claims = new List<Claim>
@@ -51,7 +51,11 @@ public sealed class FirebaseAuthenticationHandler : AuthenticationHandler<Authen
             new(ClaimTypes.NameIdentifier, verifiedUser.Uid),
             new(ClaimTypes.Email, verifiedUser.Email),
             new(ClaimTypes.Name, verifiedUser.DisplayName),
-            new("wiki_editor", verifiedUser.IsAllowedEditor ? "true" : "false")
+            new("wiki_username", verifiedUser.Username),
+            new("wiki_role", verifiedUser.Role),
+            new("wiki_admin", verifiedUser.IsAdmin ? "true" : "false"),
+            new("wiki_editor", verifiedUser.IsEditor ? "true" : "false"),
+            new("wiki_viewer", verifiedUser.CanViewPrivate ? "true" : "false")
         };
 
         var identity = new ClaimsIdentity(claims, SchemeName);
@@ -82,13 +86,27 @@ public sealed class FirebaseAuthenticationHandler : AuthenticationHandler<Authen
 
 public static class ClaimsPrincipalExtensions
 {
+    public static bool IsWikiAdmin(this ClaimsPrincipal? user) =>
+        user?.Identity?.IsAuthenticated == true &&
+        string.Equals(user.FindFirst("wiki_admin")?.Value, "true", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsWikiEditor(this ClaimsPrincipal? user) =>
         user?.Identity?.IsAuthenticated == true &&
         string.Equals(user.FindFirst("wiki_editor")?.Value, "true", StringComparison.OrdinalIgnoreCase);
+
+    public static bool CanViewPrivatePages(this ClaimsPrincipal? user) =>
+        user?.Identity?.IsAuthenticated == true &&
+        string.Equals(user.FindFirst("wiki_viewer")?.Value, "true", StringComparison.OrdinalIgnoreCase);
 
     public static string GetUid(this ClaimsPrincipal? user) =>
         user?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? string.Empty;
 
     public static string GetEmail(this ClaimsPrincipal? user) =>
         user?.FindFirst(ClaimTypes.Email)?.Value ?? string.Empty;
+
+    public static string GetUsername(this ClaimsPrincipal? user) =>
+        user?.FindFirst("wiki_username")?.Value ?? user.GetEmail();
+
+    public static string GetWikiRole(this ClaimsPrincipal? user) =>
+        user?.FindFirst("wiki_role")?.Value ?? string.Empty;
 }

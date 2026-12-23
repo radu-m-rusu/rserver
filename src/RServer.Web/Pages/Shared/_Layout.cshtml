@@ -3,6 +3,8 @@
 @{
     var tokens = Antiforgery.GetAndStoreTokens(Context);
     var pageBase = Model as WikiPageModelBase;
+    var isSignedIn = User?.Identity?.IsAuthenticated == true;
+    var isAdmin = User.IsWikiAdmin();
     var isEditor = User.IsWikiEditor();
     var activeSlug = pageBase?.ActiveSlug ?? string.Empty;
     var sidebarPages = pageBase?.SidebarPages ?? [];
@@ -18,7 +20,12 @@
   <link rel="stylesheet" href="/wiki/css/wiki.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
-<body data-google-client-id="@FirebaseCfg.GoogleClientId">
+<body data-google-client-id="@FirebaseCfg.GoogleClientId"
+      data-fb-api-key="@FirebaseCfg.ApiKey"
+      data-fb-auth-domain="@FirebaseCfg.AuthDomain"
+      data-fb-project-id="@FirebaseCfg.ProjectId"
+      data-fb-app-id="@FirebaseCfg.AppId"
+      data-server-authenticated="@(isSignedIn ? "true" : "false")">
   <header class="topbar">
     <div class="topbar-left">
       <button id="sidebar-toggle" type="button" class="btn btn-ghost mobile-only" aria-label="Toggle sidebar">☰</button>
@@ -38,7 +45,14 @@
       @if (isEditor)
       {
         <a href="/wiki/new" class="btn btn-primary">+ New Page</a>
-        <span class="owner-pill" title="@User.GetEmail()">@User.GetEmail()</span>
+      }
+      @if (isAdmin)
+      {
+        <a href="/wiki/admin/users" class="btn btn-ghost">Users</a>
+      }
+      @if (isSignedIn)
+      {
+        <span class="owner-pill" title="@User.GetEmail() (@User.GetWikiRole())">@User.GetUsername()</span>
         <button id="logout-btn" type="button" class="btn btn-ghost">Sign out</button>
       }
       else
@@ -84,6 +98,7 @@
   </div>
 
   <script src="/wiki/js/wiki.js" defer></script>
+  <script type="module" src="/wiki/js/auth-keepalive.js"></script>
   @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

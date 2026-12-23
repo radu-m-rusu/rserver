@@ -35,7 +35,7 @@ public sealed class ViewPageModel : WikiPageModelBase
             return NotFound();
         }
 
-        if (!page.IsPublic && !IsEditor)
+        if (!page.IsPublic && !CanViewPrivate)
             return NotFound();
 
         WikiPageItem = page;

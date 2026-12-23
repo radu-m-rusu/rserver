@@ -121,6 +121,20 @@ public sealed class StaticSiteZipExporter : IStaticSiteExporter
 
                 await WriteTextEntryAsync(archive, $"pages/{page.Slug}.html", pageHtml, ct);
                 await WriteTextEntryAsync(archive, $"markdown/{page.Slug}.md", BuildMarkdownWithFrontmatter(page), ct);
+
+                if (options.IncludeRevisions)
+                {
+                    var revs = await _repository.ListRevisionsAsync(page.Slug, includePrivateRevisions: options.IncludePrivatePages, ct);
+                    if (revs.Count > 0)
+                    {
+                        var revsJson = JsonSerializer.Serialize(revs, new JsonSerializerOptions
+                        {
+                            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                            WriteIndented = true
+                        });
+                        await WriteTextEntryAsync(archive, $"revisions/{page.Slug}.json", revsJson, ct);
+                    }
+                }
             }
 
             // 3. Write root index.html (renders "home" if present, else a full directory index)
@@ -184,21 +198,49 @@ public sealed class StaticSiteZipExporter : IStaticSiteExporter
                 bundledManifestFiles.Add(new
                 {
                     id = att.Id,
-                    fileName = att.FileName,
-                    zipPath = $"files/{relName}",
                     pageSlug = att.PageSlug,
+                    fileName = att.FileName,
+                    storedName = att.StoredName,
                     contentType = att.ContentType,
                     sizeBytes = bytes.Length,
-                    sha256 = att.Sha256
+                    isImage = att.IsImage,
+                    sha256 = att.Sha256,
+                    zipPath = $"files/{relName}",
+                    storageProvider = att.StorageProvider,
+                    externalId = att.ExternalId,
+                    storageFolder = att.StorageFolder,
+                    uploadedAt = att.UploadedAt,
+                    uploadedBy = att.UploadedBy
                 });
             }
 
-            // 5. Write manifest.json
+            // 5. Write sync-bundle.json when exporting from a local offline SQLite copy
+            if (_repository is ISyncableWikiRepository syncableRepo)
+            {
+                var syncBundle = await syncableRepo.BuildOfflineSyncBundleAsync(ct);
+                var syncBundleJson = JsonSerializer.Serialize(syncBundle, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                    WriteIndented = true
+                });
+                await WriteTextEntryAsync(archive, "sync-bundle.json", syncBundleJson, ct);
+            }
+
+            // 6. Write manifest.json (Schema v2, backward-compatible with v1 readers)
+            var snapshotId = Guid.NewGuid().ToString("N");
+            var exportedFrom = _repository is ISyncableWikiRepository
+                ? "offline-local"
+                : "https://rserver.cloud.run/wiki";
+
             var manifest = new
             {
+                schemaVersion = 2,
+                snapshotId,
+                exportedFrom,
                 exportedAtUtc = DateTimeOffset.UtcNow,
                 includePrivatePages = options.IncludePrivatePages,
                 includeBinaryAttachments = options.IncludeBinaryAttachments,
+                includeRevisions = options.IncludeRevisions,
                 pageCount = pages.Count,
                 fileCount = bundledManifestFiles.Count,
                 pages = pages.Select(p => new
@@ -206,10 +248,16 @@ public sealed class StaticSiteZipExporter : IStaticSiteExporter
                     slug = p.Slug,
                     title = p.Title,
                     isPublic = p.IsPublic,
+                    tags = p.Tags,
                     version = p.CurrentVersion,
+                    contentHash = p.ContentHash,
+                    createdAt = p.CreatedAt,
+                    createdBy = p.CreatedBy,
                     updatedAt = p.UpdatedAt,
+                    updatedBy = p.UpdatedBy,
                     htmlPath = $"pages/{p.Slug}.html",
-                    markdownPath = $"markdown/{p.Slug}.md"
+                    markdownPath = $"markdown/{p.Slug}.md",
+                    revisionsPath = options.IncludeRevisions ? $"revisions/{p.Slug}.json" : null
                 }),
                 files = bundledManifestFiles,
                 warnings

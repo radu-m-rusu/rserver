@@ -191,37 +191,94 @@ public sealed class FirebaseAuthService : IFirebaseTokenVerifier, IFirebaseUserM
         await _repo.DeleteUserAsync(uid, ct);
     }
 
-    private async Task<VerifiedFirebaseUser> MapTokenAsync(FirebaseToken token, CancellationToken ct)
-    {
-        var email = token.Claims.TryGetValue("email", out var e) ? e?.ToString() ?? string.Empty : string.Empty;
-        var verified = token.Claims.TryGetValue("email_verified", out var ev) && ev is bool b && b;
-        var name = token.Claims.TryGetValue("name", out var n) ? n?.ToString() ?? email : email;
-        var isInternalAlias = email.EndsWith($"@{_options.UsernameEmailDomain}", StringComparison.OrdinalIgnoreCase);
+    private Task<VerifiedFirebaseUser> MapTokenAsync(FirebaseToken token, CancellationToken ct) =>
+        EvaluateTokenClaimsAsync(token.Uid, token.Claims, ct);
 
-        // 1. Bootstrap admins (Google owner email or default admin username alias)
-        if (_options.IsBootstrapAdminEmail(email) && (verified || isInternalAlias))
+    public async Task<VerifiedFirebaseUser> EvaluateTokenClaimsAsync(
+        string uid,
+        IReadOnlyDictionary<string, object> claims,
+        CancellationToken ct = default)
+    {
+        var email = claims.TryGetValue("email", out var e) ? e?.ToString()?.Trim() ?? string.Empty : string.Empty;
+        var verified = claims.TryGetValue("email_verified", out var ev) &&
+                       (ev is true || (ev is string evs && bool.TryParse(evs, out var parsed) && parsed));
+        var name = claims.TryGetValue("name", out var n) ? n?.ToString() ?? email : email;
+        var isInternalAlias = email.EndsWith($"@{_options.UsernameEmailDomain}", StringComparison.OrdinalIgnoreCase);
+        var signInProvider = ExtractSignInProvider(claims);
+        var isPasswordProvider = string.Equals(signInProvider, "password", StringComparison.OrdinalIgnoreCase);
+        var emailTrusted = verified || isInternalAlias || isPasswordProvider;
+
+        // 1. Bootstrap admins (Google owner email, AdditionalAdminEmails such as radurusu@yahoo.com, or default admin alias)
+        if (_options.IsBootstrapAdminEmail(email) && emailTrusted)
         {
-            var uname = isInternalAlias ? email.Split('@')[0] : _options.DefaultAdminUsername;
-            return new VerifiedFirebaseUser(token.Uid, uname, email, verified || isInternalAlias, string.IsNullOrWhiteSpace(name) ? uname : name, WikiRoles.Admin, IsAllowedUser: true);
+            var uname = string.Equals(email, _options.AllowedEditorEmail, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(email, _options.DefaultAdminEmail, StringComparison.OrdinalIgnoreCase)
+                ? _options.DefaultAdminUsername
+                : email.Split('@')[0];
+            return new VerifiedFirebaseUser(
+                uid,
+                uname,
+                email,
+                emailTrusted,
+                string.IsNullOrWhiteSpace(name) ? uname : name,
+                WikiRoles.Admin,
+                IsAllowedUser: true);
         }
 
         // 2. Look up user in Firestore wiki_users by UID or email
-        var profile = await _repo.GetUserByUidAsync(token.Uid, ct)
+        var profile = await _repo.GetUserByUidAsync(uid, ct)
             ?? (string.IsNullOrWhiteSpace(email) ? null : await _repo.GetUserByEmailAsync(email, ct));
 
-        if (profile is not null && (verified || isInternalAlias))
+        if (profile is not null && emailTrusted)
         {
             return new VerifiedFirebaseUser(
-                token.Uid,
+                uid,
                 string.IsNullOrWhiteSpace(profile.Username) ? email.Split('@')[0] : profile.Username,
                 email,
-                verified || isInternalAlias,
+                emailTrusted,
                 string.IsNullOrWhiteSpace(profile.DisplayName) ? name : profile.DisplayName,
                 WikiRoles.Normalize(profile.Role),
                 IsAllowedUser: true);
         }
 
-        return new VerifiedFirebaseUser(token.Uid, email.Split('@')[0], email, verified, name, string.Empty, IsAllowedUser: false);
+        return new VerifiedFirebaseUser(uid, email.Split('@')[0], email, verified, name, string.Empty, IsAllowedUser: false);
+    }
+
+    private static string ExtractSignInProvider(IReadOnlyDictionary<string, object> claims)
+    {
+        if (claims.TryGetValue("sign_in_provider", out var direct) && direct is not null)
+            return direct.ToString() ?? string.Empty;
+
+        if (!claims.TryGetValue("firebase", out var fbObj) || fbObj is null)
+            return string.Empty;
+
+        if (fbObj is IReadOnlyDictionary<string, object> roDict && roDict.TryGetValue("sign_in_provider", out var p1))
+            return p1?.ToString() ?? string.Empty;
+
+        if (fbObj is IDictionary<string, object> dict && dict.TryGetValue("sign_in_provider", out var p2))
+            return p2?.ToString() ?? string.Empty;
+
+        if (fbObj is JsonElement je && je.ValueKind == JsonValueKind.Object &&
+            je.TryGetProperty("sign_in_provider", out var p3))
+            return p3.GetString() ?? string.Empty;
+
+        // Handles Newtonsoft.Json.Linq.JObject (used internally by FirebaseAdmin SDK) without taking a direct package dependency
+        var raw = fbObj.ToString();
+        if (!string.IsNullOrWhiteSpace(raw) && raw.TrimStart().StartsWith('{'))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(raw);
+                if (doc.RootElement.TryGetProperty("sign_in_provider", out var p4))
+                    return p4.GetString() ?? string.Empty;
+            }
+            catch
+            {
+                // Ignore malformed JSON
+            }
+        }
+
+        return string.Empty;
     }
 
     public static FirebaseClientConfig LoadClientConfig(string contentRootPath, WikiOptions opts)

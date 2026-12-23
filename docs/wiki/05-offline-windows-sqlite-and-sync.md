@@ -1,6 +1,6 @@
 # rserver Wiki — Windows Offline SQLite Edition & Bidirectional ZIP Sync
 
-> **Status:** Draft specification for review — no code will be modified until confirmed.  
+> **Status:** Implemented (`SqliteWikiRepository`, `WikiSyncService`, `/wiki/admin/sync`, and `scripts/run-offline.ps1`).  
 > **Runtime:** Same ASP.NET Core 10 (`RServer.Web` + `RServer.Wiki`) app running locally on **Windows (.NET 10 SDK)** backed by **SQLite (`Microsoft.Data.Sqlite`)**, with full import/edit of downloaded cloud ZIP archives and upload/apply sync back to `https://rserver.cloud.run/wiki`.
 
 ---

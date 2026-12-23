@@ -10,13 +10,21 @@ public sealed class WikiOptions
     public string ProjectId { get; set; } = string.Empty;
     public string FirestoreDatabaseId { get; set; } = "rserver-wiki-db";
     public string AllowedEditorEmail { get; set; } = "radumrusu@gmail.com";
+    public List<string> AdditionalAdminEmails { get; set; } = ["radurusu@yahoo.com"];
     public string DefaultAdminUsername { get; set; } = "radu";
     public string UsernameEmailDomain { get; set; } = "rserver.wiki";
     public string DriveDefaultFolder { get; set; } = "bin";
     public string GoogleClientId { get; set; } = string.Empty;
     public long MaxUploadBytes { get; set; } = 30 * 1024 * 1024; // 30 MiB
     public long MaxInlineCacheBytes { get; set; } = 8 * 1024 * 1024; // 8 MiB chunk cache in Firestore
+    public long MaxSyncZipBytes { get; set; } = 100 * 1024 * 1024; // 100 MiB max sync archive
     public bool UseInMemoryRepository { get; set; } = false;
+    public string StorageMode { get; set; } = "Firestore"; // "Firestore" | "Sqlite" | "InMemory"
+    public string SqlitePath { get; set; } = "./data/rserver-wiki.db";
+    public string ImportZipPath { get; set; } = string.Empty;
+
+    public bool IsOfflineSqliteMode =>
+        string.Equals(StorageMode, "Sqlite", StringComparison.OrdinalIgnoreCase);
 
     public string DefaultAdminEmail => $"{DefaultAdminUsername.Trim().ToLowerInvariant()}@{UsernameEmailDomain}";
 
@@ -30,8 +38,14 @@ public sealed class WikiOptions
     public bool IsBootstrapAdminEmail(string? email)
     {
         if (string.IsNullOrWhiteSpace(email)) return false;
-        return string.Equals(email, AllowedEditorEmail, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(email, DefaultAdminEmail, StringComparison.OrdinalIgnoreCase);
+        var trimmed = email.Trim();
+        if (string.Equals(trimmed, AllowedEditorEmail, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.Equals(trimmed, DefaultAdminEmail, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return AdditionalAdminEmails is not null &&
+               AdditionalAdminEmails.Any(a => !string.IsNullOrWhiteSpace(a) &&
+                                              string.Equals(a.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -190,4 +204,147 @@ public sealed record SearchHit(
 
 public sealed record StaticExportOptions(
     bool IncludePrivatePages = true,
-    bool IncludeBinaryAttachments = true);
+    bool IncludeBinaryAttachments = true,
+    bool IncludeRevisions = true);
+
+public sealed record OfflineSyncStatus(
+    bool IsOfflineMode,
+    string SqlitePath,
+    string? LastImportAtUtc,
+    string? LastImportSnapshotId,
+    string? LastExportedFrom,
+    int DirtyPageCount,
+    int DirtyDeletedPageCount,
+    int DirtyAttachmentCount,
+    int DirtyDeletedAttachmentCount,
+    int TotalPages,
+    int TotalAttachments)
+{
+    public int TotalDirtyCount =>
+        DirtyPageCount + DirtyDeletedPageCount + DirtyAttachmentCount + DirtyDeletedAttachmentCount;
+}
+
+public sealed class OfflineSyncBundle
+{
+    public int SchemaVersion { get; set; } = 2;
+    public DateTimeOffset GeneratedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public string SourceSnapshotId { get; set; } = string.Empty;
+    public string SourceExportedFrom { get; set; } = string.Empty;
+    public List<OfflineSyncPageItem> UpsertedPages { get; set; } = [];
+    public List<string> DeletedPageSlugs { get; set; } = [];
+    public List<OfflineSyncAttachmentItem> AddedAttachments { get; set; } = [];
+    public List<string> DeletedAttachmentIds { get; set; } = [];
+}
+
+public sealed class OfflineSyncPageItem
+{
+    public string Slug { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public bool IsPublic { get; set; } = true;
+    public List<string> Tags { get; set; } = [];
+    public int LocalVersion { get; set; }
+    public string ContentHash { get; set; } = string.Empty;
+    public int? BaseCloudVersion { get; set; }
+    public string? BaseContentHash { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = string.Empty;
+    public string ChangeSummary { get; set; } = string.Empty;
+}
+
+public sealed class OfflineSyncAttachmentItem
+{
+    public string Id { get; set; } = string.Empty;
+    public string PageSlug { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public string StoredName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = "application/octet-stream";
+    public long SizeBytes { get; set; }
+    public bool IsImage { get; set; }
+    public string Sha256 { get; set; } = string.Empty;
+    public string ZipPath { get; set; } = string.Empty;
+    public DateTimeOffset UploadedAt { get; set; }
+    public string UploadedBy { get; set; } = string.Empty;
+}
+
+public enum SyncItemClassification
+{
+    New,
+    CleanUpdate,
+    Unchanged,
+    Conflict,
+    Delete
+}
+
+public sealed record SyncPagePreviewItem(
+    string Slug,
+    string Title,
+    SyncItemClassification Classification,
+    int? CloudVersion,
+    bool? CloudIsPublic,
+    string? CloudTitle,
+    bool IncomingIsPublic,
+    string IncomingTitle,
+    int IncomingLocalVersion,
+    int? BaseCloudVersion,
+    bool DefaultSelected,
+    DiffResult? ConflictDiff,
+    OfflineSyncPageItem? IncomingPage);
+
+public sealed record SyncAttachmentPreviewItem(
+    string Id,
+    string PageSlug,
+    string FileName,
+    string StoredName,
+    string ContentType,
+    long SizeBytes,
+    bool IsImage,
+    string Sha256,
+    SyncItemClassification Classification,
+    bool DefaultSelected,
+    byte[]? Bytes);
+
+public sealed record SyncPreviewResult(
+    string PreviewId,
+    string OwnerUid,
+    string SourceFileName,
+    DateTimeOffset GeneratedAtUtc,
+    List<SyncPagePreviewItem> Pages,
+    List<SyncAttachmentPreviewItem> Attachments,
+    List<string> Warnings)
+{
+    public int NewPageCount => Pages.Count(p => p.Classification == SyncItemClassification.New);
+    public int CleanUpdateCount => Pages.Count(p => p.Classification == SyncItemClassification.CleanUpdate);
+    public int ConflictCount => Pages.Count(p => p.Classification == SyncItemClassification.Conflict);
+    public int DeletePageCount => Pages.Count(p => p.Classification == SyncItemClassification.Delete);
+    public int UnchangedPageCount => Pages.Count(p => p.Classification == SyncItemClassification.Unchanged);
+    public int NewAttachmentCount => Attachments.Count(a => a.Classification == SyncItemClassification.New);
+    public int DeleteAttachmentCount => Attachments.Count(a => a.Classification == SyncItemClassification.Delete);
+}
+
+public sealed record SyncApplySelection(
+    string PreviewId,
+    HashSet<string> ApplySlugs,
+    HashSet<string> DeleteSlugs,
+    HashSet<string> ApplyAttachmentIds,
+    HashSet<string> DeleteAttachmentIds);
+
+public sealed record SyncApplySummary(
+    int CreatedPages,
+    int UpdatedPages,
+    int ConflictResolvedPages,
+    int DeletedPages,
+    int SkippedPages,
+    int UploadedAttachments,
+    int DeletedAttachments,
+    List<string> AppliedSlugs,
+    List<string> Warnings);
+
+public sealed record ZipImportResult(
+    int ImportedPages,
+    int PreservedDirtyPages,
+    int ImportedRevisions,
+    int ImportedAttachments,
+    string SnapshotId,
+    string ExportedFrom,
+    List<string> Warnings);

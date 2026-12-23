@@ -55,6 +55,12 @@ public sealed partial class InMemorySearchIndexService : ISearchIndexService
         }
     }
 
+    public async Task RefreshAsync(CancellationToken ct = default)
+    {
+        _lastHydrated = DateTimeOffset.MinValue;
+        await EnsureHydratedAsync(ct);
+    }
+
     public void Upsert(WikiPage page)
     {
         if (page.IsDeleted)

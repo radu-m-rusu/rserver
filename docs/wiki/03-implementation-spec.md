@@ -268,4 +268,4 @@ Browsers block `fetch('./search-index.json')` on `file://` origins due to CORS. 
 - [ ] **Anti-Enumeration for Private Pages & Attachments:** Return `404 Not Found` (not `403 Forbidden`) to anonymous users requesting private slugs, private revisions, or private attachments.
 - [ ] **Private-Era Revision Protection:** Anonymous users cannot inspect historical revisions whose `isPublic` was `false`.
 - [ ] **Secrets Hygiene:** Drive OAuth Client Secret, Refresh Token, and Data Protection keys live in Google Secret Manager (never committed to git; blocked by `.gitignore`).
-- [ ] **Owner Allowlist:** Only verified Google accounts listed in `WikiAuth:AllowedEditorEmails` can sign in as editors.
+- [x] **Admin Allowlist:** Bootstrap admin accounts (`radumrusu@gmail.com`, `radurusu@yahoo.com`, and `radu@rserver.wiki`) plus admin-provisioned users in `wiki_users` are authorized; Google Sign-In requires verified emails while admin-provisioned Email/Password accounts work immediately.

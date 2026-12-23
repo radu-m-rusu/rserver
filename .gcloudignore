@@ -18,3 +18,8 @@ docs/
 RServer.sln
 TestResults/
 *.pdb
+data/
+scripts/
+*.db
+*.db-wal
+*.db-shm

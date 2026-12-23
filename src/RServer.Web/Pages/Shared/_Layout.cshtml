@@ -1,8 +1,10 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject FirebaseClientConfig FirebaseCfg
+@inject Microsoft.Extensions.Options.IOptions<RServer.Wiki.Models.WikiOptions> WikiOptsAccessor
 @{
     var tokens = Antiforgery.GetAndStoreTokens(Context);
     var pageBase = Model as WikiPageModelBase;
+    var isOfflineMode = WikiOptsAccessor.Value.IsOfflineSqliteMode;
     var isSignedIn = User?.Identity?.IsAuthenticated == true;
     var isAdmin = User.IsWikiAdmin();
     var isEditor = User.IsWikiEditor();
@@ -18,7 +20,10 @@
   <meta name="csrf-token" content="@tokens.RequestToken" />
   <title>@(ViewData["Title"] is string t && !string.IsNullOrEmpty(t) ? $"{t} — rserver Wiki" : "rserver Wiki")</title>
   <link rel="stylesheet" href="/wiki/css/wiki.css" />
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  @if (!isOfflineMode)
+  {
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+  }
 </head>
 <body data-google-client-id="@FirebaseCfg.GoogleClientId"
       data-fb-api-key="@FirebaseCfg.ApiKey"
@@ -30,6 +35,10 @@
     <div class="topbar-left">
       <button id="sidebar-toggle" type="button" class="btn btn-ghost mobile-only" aria-label="Toggle sidebar">☰</button>
       <a class="brand" href="/wiki">rserver <span>/ wiki</span></a>
+      @if (isOfflineMode)
+      {
+        <span class="badge badge-offline" title="Running locally in offline mode">Offline Mode</span>
+      }
     </div>
 
     <div class="topbar-search">
@@ -48,12 +57,19 @@
       }
       @if (isAdmin)
       {
-        <a href="/wiki/admin/users" class="btn btn-ghost">Users</a>
+        <a href="/wiki/admin/sync" class="btn btn-ghost">Sync</a>
+        @if (!isOfflineMode)
+        {
+          <a href="/wiki/admin/users" class="btn btn-ghost">Users</a>
+        }
       }
       @if (isSignedIn)
       {
         <span class="owner-pill" title="@User.GetEmail() (@User.GetWikiRole())">@User.GetUsername()</span>
-        <button id="logout-btn" type="button" class="btn btn-ghost">Sign out</button>
+        @if (!isOfflineMode)
+        {
+          <button id="logout-btn" type="button" class="btn btn-ghost">Sign out</button>
+        }
       }
       else
       {
@@ -98,7 +114,10 @@
   </div>
 
   <script src="/wiki/js/wiki.js" defer></script>
-  <script type="module" src="/wiki/js/auth-keepalive.js"></script>
+  @if (!isOfflineMode)
+  {
+    <script type="module" src="/wiki/js/auth-keepalive.js"></script>
+  }
   @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RServer.Wiki\RServer.Wiki.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FirebaseAdmin" Version="3.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\firebase-applet-config.json" CopyToOutputDirectory="PreserveNewest" Link="firebase-applet-config.json" Condition="Exists('..\..\firebase-applet-config.json')" />
+  </ItemGroup>
+</Project>

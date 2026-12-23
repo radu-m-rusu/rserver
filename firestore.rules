@@ -1,0 +1,39 @@
+rules_version = '2';
+
+// Assumed Data Model (matches firebase-blueprint.json):
+// - Collection wiki_pages/{slug} -> fields: slug (string, <= 120), title (string, <= 200), content (string, <= 524288), excerpt (string, <= 400), isPublic (bool), tags (list, <= 20), currentVersion (int), contentHash (string, <= 64), ownerId (string, <= 128), createdBy (string, <= 320), updatedBy (string, <= 320), createdAt (timestamp), updatedAt (timestamp), isDeleted (bool)
+// - Subcollection wiki_pages/{slug}/revisions/{revisionId} -> immutable snapshots: version (int), title (string, <= 200), content (string, <= 524288), isPublic (bool), tags (list, <= 20), changeSummary (string, <= 300), restoredFromVersion (int, optional), contentHash (string, <= 64), sizeBytes (int), ownerId (string, <= 128), createdBy (string, <= 320), createdAt (timestamp)
+// - Collection wiki_attachments/{attachmentId} -> fields: id (string, <= 64), pageSlug (string, <= 120), fileName (string, <= 255), storedName (string, <= 300), contentType (string, <= 150), sizeBytes (int), isImage (bool), storageProvider (string, <= 40), externalId (string, <= 200), storageFolder (string, <= 200), driveWebViewLink (string, <= 2048), sha256 (string, <= 64), chunkCount (int), ownerId (string, <= 128), uploadedBy (string, <= 320), uploadedAt (timestamp)
+// - Subcollection wiki_attachments/{attachmentId}/chunks/{chunkIndex} -> fields: index (int), dataBase64 (string, <= 960000), ownerId (string, <= 128)
+//
+// Access Matrix:
+// Architecture: Server-side only. All Firestore reads, queries, transactions, and writes are performed exclusively by the ASP.NET Core 10 backend (src/RServer.Wiki/Repositories/FirestoreWikiRepository.cs) using server-side Application Default Credentials after enforcing Firebase Auth token/session cookie verification (src/RServer.Web/Services/FirebaseAuthService.cs), owner email allowlist checks, per-page isPublic visibility, and private-era revision redaction.
+// No browser client SDK directly accesses Firestore.
+// - wiki_pages/{slug}: get/list/create/update/delete -> server-only (client SDK denied)
+// - wiki_pages/{slug}/revisions/{revisionId}: get/list/create/update/delete -> server-only (client SDK denied)
+// - wiki_attachments/{attachmentId}: get/list/create/update/delete -> server-only (client SDK denied)
+// - wiki_attachments/{attachmentId}/chunks/{chunkIndex}: get/list/create/update/delete -> server-only (client SDK denied)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /wiki_pages/{slug} {
+      allow read, write: if false;
+
+      match /revisions/{revisionId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /wiki_attachments/{attachmentId} {
+      allow read, write: if false;
+
+      match /chunks/{chunkIndex} {
+        allow read, write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

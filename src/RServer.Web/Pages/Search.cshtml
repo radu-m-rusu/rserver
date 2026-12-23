@@ -1,0 +1,62 @@
+@page "/search"
+@model RServer.Web.Pages.SearchModel
+@{
+    ViewData["Title"] = string.IsNullOrEmpty(Model.Query) ? "Search" : $"Search: {Model.Query}";
+}
+
+<article class="wiki-article">
+  <h1>Search Wiki</h1>
+
+  <form method="get" action="/wiki/search" class="search-page-form">
+    <input type="search" name="q" value="@Model.Query" placeholder="Search titles, tags, and page content..." autofocus />
+    <button type="submit" class="btn btn-primary">Search</button>
+  </form>
+
+  @if (!string.IsNullOrWhiteSpace(Model.Query))
+  {
+    <p class="muted">@Model.Results.Count result(s) for <strong>@Model.Query</strong></p>
+
+    @if (Model.Results.Count == 0)
+    {
+      <div class="empty-box">
+        <p>No matching pages found.</p>
+        @if (Model.IsEditor)
+        {
+          <a href="/wiki/p/@RServer.Wiki.Services.SlugNormalizer.Normalize(Model.Query)/edit" class="btn btn-secondary">
+            Create "@Model.Query"
+          </a>
+        }
+      </div>
+    }
+    else
+    {
+      <ul class="search-results-list">
+        @foreach (var hit in Model.Results)
+        {
+          <li class="search-result-card">
+            <div class="search-result-header">
+              <a href="/wiki/p/@hit.Slug"><strong>@hit.Title</strong></a>
+              @if (hit.IsPublic)
+              {
+                <span class="badge badge-public">Public</span>
+              }
+              else
+              {
+                <span class="badge badge-private">Private</span>
+              }
+            </div>
+            <p class="search-result-snippet">@Html.Raw(hit.HighlightedSnippetHtml)</p>
+            <div class="meta-row muted small">
+              <span>/wiki/p/@hit.Slug</span>
+              <span>· Updated @hit.UpdatedAt.ToString("yyyy-MM-dd")</span>
+              @foreach (var tag in hit.Tags)
+              {
+                <span class="tag">#@tag</span>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  }
+</article>

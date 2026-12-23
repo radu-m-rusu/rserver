@@ -1,0 +1,76 @@
+@page "/p/{slug}"
+@model RServer.Web.Pages.ViewPageModel
+@{
+    var pageItem = Model.WikiPageItem!;
+    ViewData["Title"] = pageItem.Title;
+}
+
+<article class="wiki-article">
+  <div class="page-header">
+    <div>
+      <h1>@pageItem.Title</h1>
+      <div class="meta-row">
+        @if (pageItem.IsPublic)
+        {
+          <span class="badge badge-public">Public</span>
+        }
+        else
+        {
+          <span class="badge badge-private">Private</span>
+        }
+        <span class="muted">v@pageItem.CurrentVersion · Updated @pageItem.UpdatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
+      </div>
+      @if (pageItem.Tags.Count > 0)
+      {
+        <div class="tag-row">
+          @foreach (var tag in pageItem.Tags)
+          {
+            <a class="tag" href="/wiki/search?q=@Uri.EscapeDataString(tag)">#@tag</a>
+          }
+        </div>
+      }
+    </div>
+    <div class="page-actions">
+      <a href="/wiki/p/@pageItem.Slug/history" class="btn btn-ghost">History (v@pageItem.CurrentVersion)</a>
+      @if (Model.IsEditor)
+      {
+        <a href="/wiki/p/@pageItem.Slug/edit" class="btn btn-primary">Edit</a>
+        <form method="post" asp-page-handler="Delete" asp-route-slug="@pageItem.Slug"
+              onsubmit="return confirm('Delete this page?');">
+          @Html.AntiForgeryToken()
+          <button type="submit" class="btn btn-danger-ghost">Delete</button>
+        </form>
+      }
+    </div>
+  </div>
+
+  <div class="markdown-body">
+    @Html.Raw(Model.RenderedHtml)
+  </div>
+
+  @if (Model.Attachments.Count > 0)
+  {
+    <section class="attachments-panel">
+      <h3>Attachments (@Model.Attachments.Count)</h3>
+      <ul class="attachment-list">
+        @foreach (var att in Model.Attachments)
+        {
+          <li data-attachment-id="@att.Id">
+            <div class="attachment-info">
+              <a href="/wiki/files/@att.Id" target="_blank" rel="noopener">@att.FileName</a>
+              <span class="muted">(@WikiPageModelBase.FormatBytes(att.SizeBytes))</span>
+              @if (!string.IsNullOrEmpty(att.DriveWebViewLink))
+              {
+                <a class="muted drive-link" href="@att.DriveWebViewLink" target="_blank" rel="noopener">Open in Drive (@att.StorageFolder)</a>
+              }
+            </div>
+            @if (Model.IsEditor)
+            {
+              <button type="button" class="btn btn-danger-ghost btn-sm delete-attachment-btn" data-id="@att.Id">Remove</button>
+            }
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</article>

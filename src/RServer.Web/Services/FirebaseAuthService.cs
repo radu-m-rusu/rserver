@@ -92,22 +92,42 @@ public sealed class FirebaseAuthService : IFirebaseTokenVerifier, IFirebaseUserM
         if (string.IsNullOrWhiteSpace(sessionCookie)) return null;
         try
         {
-            var decoded = await _auth.Value.VerifySessionCookieAsync(sessionCookie, checkRevoked: false, ct);
-            return await MapTokenAsync(decoded, ct);
+            // Fast local cryptographic verification via Google's public certs (zero IAM required)
+            var decodedIdToken = await _auth.Value.VerifyIdTokenAsync(sessionCookie, ct);
+            return await MapTokenAsync(decodedIdToken, ct);
         }
-        catch (Exception ex)
+        catch
         {
-            _logger.LogDebug(ex, "Firebase session cookie verification failed.");
-            return null;
+            try
+            {
+                var decoded = await _auth.Value.VerifySessionCookieAsync(sessionCookie, checkRevoked: false, ct);
+                return await MapTokenAsync(decoded, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Firebase session cookie verification failed.");
+                return null;
+            }
         }
     }
 
     public async Task<string> CreateSessionCookieAsync(string idToken, TimeSpan expiresIn, CancellationToken ct = default)
     {
-        return await _auth.Value.CreateSessionCookieAsync(
-            idToken,
-            new SessionCookieOptions { ExpiresIn = expiresIn },
-            ct);
+        try
+        {
+            return await _auth.Value.CreateSessionCookieAsync(
+                idToken,
+                new SessionCookieOptions { ExpiresIn = expiresIn },
+                ct);
+        }
+        catch (FirebaseAuthException ex)
+        {
+            // Cloud Run default service accounts on Starter Tier do not have identitytoolkit createSessionCookie IAM;
+            // store the already-verified official Firebase ID token in the HttpOnly cookie while auth-keepalive.js
+            // silently refreshes it every 45 minutes via Firebase browserLocalPersistence.
+            _logger.LogInformation("CreateSessionCookieAsync unavailable ({Code}); using verified Firebase ID token cookie.", ex.ErrorCode);
+            return idToken;
+        }
     }
 
     public async Task<WikiUser> CreateUserAsync(

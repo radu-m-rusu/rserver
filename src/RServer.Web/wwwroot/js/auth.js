@@ -5,6 +5,7 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
+  onAuthStateChanged,
   setPersistence,
   browserLocalPersistence
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
@@ -91,6 +92,19 @@ if (root) {
     return true;
   }
 
+  // Silently resume an already-persisted Firebase session when redirected to /wiki/login
+  let autoResumeTried = false;
+  let manualSignInActive = false;
+  onAuthStateChanged(auth, async (user) => {
+    if (!user || autoResumeTried || manualSignInActive) return;
+    autoResumeTried = true;
+    try {
+      await exchangeSession(user);
+    } catch {
+      // Allow manual sign-in below
+    }
+  });
+
   // 1. Simple Username / Email & Password Sign-In
   passwordForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -105,6 +119,7 @@ if (root) {
 
     const loginEmail = rawUser.includes('@') ? rawUser : `${rawUser}@${usernameDomain}`;
     if (passwordBtn) passwordBtn.disabled = true;
+    manualSignInActive = true;
 
     try {
       await setPersistence(auth, browserLocalPersistence);
@@ -121,6 +136,8 @@ if (root) {
         showError(err?.message || 'Sign-in failed.');
       }
       if (passwordBtn) passwordBtn.disabled = false;
+    } finally {
+      manualSignInActive = false;
     }
   });
 
